@@ -14,3 +14,17 @@ public:
     virtual void clear() const = 0;
 };
 
+
+class Input : public Object{
+
+public: 
+    virtual ~Input() = default;
+
+};
+
+class Output : public Object{
+
+public: 
+    virtual ~Output() = default;
+    
+};
