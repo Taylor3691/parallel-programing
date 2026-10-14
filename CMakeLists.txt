@@ -22,11 +22,12 @@ add_library(stage2_harris STATIC
     src/2-keypoint-detection/V0-harris.cpp
 )
 
-# Test executable for Stage 2 (pending dataset & test suite finalization)
-# add_executable(test_stage2
-#     tests/test_stage2.cpp
-# )
-# target_link_libraries(test_stage2 PRIVATE stage2_harris)
+# Test executable for Stage 2
+add_executable(test_stage2
+    tests/test_stage2.cpp
+    src/utils/image_io.cpp
+)
+target_link_libraries(test_stage2 PRIVATE stage2_harris)
 
 # Main pipeline executable
 add_executable(image_stitching_app

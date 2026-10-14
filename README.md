@@ -28,44 +28,69 @@ Mọi phiên bản phải dùng cùng phương pháp, tham số và input để 
 
 ## Trạng thái hiện tại
 
-Repository đang ở giai đoạn khởi tạo và phân chia các stage:
+- **Stage 2 (Keypoint Detection - Harris V0 CPU)**: Đã hoàn thiện thuật toán baseline tuần tự trên CPU, đạt độ chính xác cao và tính xác định (determinism).
+- **Hệ thống build CMake**: Dự án sử dụng `CMakeLists.txt` chuẩn C++17, tự động biên dịch thư viện tĩnh `stage2_harris`, test runner `test_stage2` và ứng dụng pipeline `image_stitching_app`.
+- **Cấu trúc dữ liệu & Interface chuẩn**: Định nghĩa cấu trúc ảnh flat-buffer (`GrayImage`, `FloatImage`, `ColorImage` trong `src/include/image.hpp`) và kiến trúc OOP mở rộng (`Object`, `Input`, `Output`, `Service` trong `src/include/data.hpp`, `service.hpp`).
+- **Bộ kiểm thử & Báo cáo**: Bộ test tự động (`tests/test_stage2.cpp`) sinh ảnh tổng hợp đa dạng góc trên bộ nhớ, xuất kết quả CSV/JSON/BMP ra thư mục `output/`. Báo cáo thực nghiệm chi tiết tại `documents/report/stage2_harris_report.ipynb`.
 
-- Đã có khung thư mục cho sáu stage của pipeline.
-- Đã có một số file thử nghiệm cho preprocessing và keypoint detection ở V0.
-- `src/main.cpp` hiện chưa có nội dung và chưa có executable hoàn chỉnh.
-- Các thư mục CUDA, benchmark và test đang nằm trong kế hoạch nhưng chưa được triển khai đầy đủ.
-- Chưa có `CMakeLists.txt`, file dependency hoàn chỉnh hoặc dataset được commit vào repository.
+## Hướng dẫn biên dịch và thực thi
 
-## Cấu trúc hiện tại
+### Yêu cầu môi trường
+- Trình biên dịch C++ hỗ trợ C++17 (`g++` hoặc `clang++`).
+- `cmake` (phiên bản $\ge 3.16$).
+
+### Các bước biên dịch và chạy
+```bash
+# 1. Tạo thư mục build và sinh cấu hình
+cmake -B build
+
+# 2. Biên dịch toàn bộ dự án
+cmake --build build
+
+# 3. Thực thi bộ kiểm thử tự động Stage 2 (Harris Corner)
+./build/test_stage2
+
+# 4. Chạy ứng dụng pipeline chính
+./build/image_stitching_app
+```
+
+## Cấu trúc thư mục
 
 ```text
-parallel-programing/
+image-stitching/
+|-- CMakeLists.txt
 |-- README.md
 |-- PROJECT_PLAN.md
 |-- documents/
 |   |-- proposal/
 |   |-- report/
+|   |   `-- stage2_harris_report.ipynb
 |   `-- requirements/
 |       |-- Final.pdf
 |       `-- MidTerm.pdf
-|-- notebooks/
-|   |-- report.ipynb
-|   |-- V0/
-|   `-- V1/
 |-- src/
 |   |-- 1-preprocessing/
 |   |   |-- V0-bluring.cpp
 |   |   `-- V0-coverting-grayscale.cpp
 |   |-- 2-keypoint-detection/
-|   |   `-- V0-haris.cpp
+|   |   |-- V0-harris.cpp
+|   |   |-- V0-harris.hpp
+|   |   `-- stage2_types.hpp
 |   |-- 3-description/
 |   |-- 4-matching/
 |   |-- 5-homography-estimation/
 |   |-- 6-warping-blending/
-|   |-- base/
-|   |-- benchmark/
+|   |-- include/
+|   |   |-- data.hpp
+|   |   |-- image.hpp
+|   |   `-- service.hpp
 |   |-- utils/
+|   |   |-- image_io.cpp
+|   |   |-- image_io.hpp
+|   |   `-- timer.hpp
 |   `-- main.cpp
+|-- tests/
+|   `-- test_stage2.cpp
 `-- .gitignore
 ```
 
