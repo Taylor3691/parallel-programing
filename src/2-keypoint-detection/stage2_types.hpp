@@ -178,6 +178,14 @@ public:
         file << "  \"input_size\": {\"width\": " << input_width << ", \"height\": " << input_height << "},\n";
         file << "  \"keypoint_count\": " << keypoints.size() << ",\n";
         file << "  \"total_time_ms\": " << timing.total_ms << ",\n";
+        file << "  \"timing_breakdown_ms\": {\n";
+        file << "    \"gradient_ms\": " << timing.gradient_ms << ",\n";
+        file << "    \"structure_tensor_ms\": " << timing.structure_tensor_ms << ",\n";
+        file << "    \"response_map_ms\": " << timing.response_map_ms << ",\n";
+        file << "    \"nms_ms\": " << timing.nms_ms << ",\n";
+        file << "    \"sorting_ms\": " << timing.sorting_ms << ",\n";
+        file << "    \"total_ms\": " << timing.total_ms << "\n";
+        file << "  },\n";
         file << "  \"keypoints\": [\n";
 
         for (size_t i = 0; i < keypoints.size(); ++i) {
