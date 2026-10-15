@@ -1,6 +1,2 @@
 .venv
 documents/report/*
-__pycache__/
-.ipynb_checkpoints/
-dist/
-*.pyc

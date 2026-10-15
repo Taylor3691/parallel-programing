@@ -35,7 +35,7 @@ Repository đang ở giai đoạn khởi tạo và phân chia các stage:
 - `src/main.cpp` hiện chưa có nội dung và chưa có executable hoàn chỉnh.
 - Các thư mục CUDA, benchmark và test đang nằm trong kế hoạch nhưng chưa được triển khai đầy đủ.
 - Chưa có `CMakeLists.txt` hoặc thiết lập build hoàn chỉnh cho chương trình stitching.
-- Dataset đã được chuẩn bị đầy đủ, kèm công cụ tái tạo, checksum và notebook kiểm tra; xem [bàn giao dataset](README_DATASET.md).
+- Dataset đã được chuẩn bị, kèm metadata, checksum và contact sheet; xem [hướng dẫn dataset](data/README.md).
 
 ## Cấu trúc hiện tại
 
@@ -83,10 +83,10 @@ parallel-programing/
 
 ## Dataset và benchmark
 
-Dataset hiện có **8 cặp** tại các vị trí do người chụp đặt tên: **5 standard, 3 challenging**, gồm 16 ảnh raw nguyên byte và 48 ảnh processed. [Metadata](data/metadata.csv) có 24 dòng theo cặp × resolution; [notebook dataset](notebooks/dataset.ipynb) đã lưu output thống kê và bằng chứng kiểm tra.
+Dataset hiện có **8 cặp** tại các vị trí do người chụp đặt tên: **5 standard, 3 challenging**, gồm 16 ảnh raw nguyên byte và 48 ảnh processed. [Metadata](data/metadata.csv) có 24 dòng theo cặp × resolution. Xem nhanh các cặp ảnh trong [contact sheet](data/contact_sheet.jpg).
 
-Mỗi cặp được crop giữa theo tỉ lệ 16:9 và resize thành small `1280x720`, medium `1920x1080`, large `3840x2160`. Cặp site 08 chụp dọc nên bản large được phóng 1.25 lần. Overlap được ước lượng sau crop và có ghi rõ giới hạn theo từng cảnh.
+Mỗi cặp được crop giữa theo tỉ lệ 16:9 và resize thành small `1280x720`, medium `1920x1080`, large `3840x2160`. Cặp site 08 chụp dọc nên bản large được phóng 1.25 lần. `overlap_note` chỉ ghi một tỷ lệ phần trăm chung cho cả hai ảnh.
 
-Xem [data/README.md](data/README.md) để cài dependencies Python, kiểm tra SHA-256, tái tạo ảnh và tích hợp đường dẫn vào pipeline. Việc đăng ký site và họ tên/MSSV người phụ trách dataset cần nhóm bổ sung trước khi nộp. Panorama và timing được tạo từ chương trình stitching của nhóm.
+Xem [data/README.md](data/README.md) để đọc cách chuẩn hóa ảnh, kiểm tra SHA-256 và sử dụng đường dẫn trong metadata. Việc đăng ký site và họ tên/MSSV người phụ trách dataset cần nhóm bổ sung trước khi nộp. Panorama và timing được tạo từ chương trình stitching của nhóm.
 
 Benchmark cần ghi nhận GPU, version, resolution, thời gian từng stage, tổng kernel time, host-device transfer time, end-to-end time, average và minimum khi cần. Không tính thời gian đọc và ghi file vào pipeline.
