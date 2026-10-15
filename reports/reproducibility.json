@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "method": "Independent rebuild in a new directory with raw/config/README/metadata.md only; no historical sources or cached processed files",
+  "identical_checksum_manifest": true,
+  "identical_raw_and_processed_images": 64,
+  "checksummed_files": 86,
+  "historical_sources_present_and_unchanged": 16,
+  "rebuild_validation": {
+    "ok": true,
+    "counts": {
+      "pairs": 8,
+      "standard_pairs": 5,
+      "challenging_pairs": 3,
+      "raw_images": 16,
+      "processed_images": 48,
+      "metadata_rows": 24,
+      "checksummed_files": 86
+    },
+    "errors": [],
+    "warnings": [],
+    "checks": [
+      "raw provenance",
+      "complete pairs/resolutions",
+      "Pillow + OpenCV decode",
+      "RGB/dimensions/EXIF",
+      "metadata paths",
+      "SHA-256"
+    ]
+  }
+}
