@@ -183,9 +183,6 @@ public:
 public:
 
 	Output* execute(const Input* input) const override;
-
-	Stage3Output process(const Stage3Input& input) const;
-
 	std::string getName() const override;
 	double getExecutionTime() const override;
 
@@ -200,11 +197,10 @@ private:
 		Stage3Output& output,
 		const DescribedKeypoint& described_keypoint
 	) const;
-};
 
-
-// Hàm chạy thuật toán BRIEF
-Stage3Output V0__description_BRIEF(
+    // Hàm chạy thuật toán chính
+    Stage3Output V0__description_BRIEF(
 	const Stage3Input& input,
 	const BriefConfig& config
 );
+};
