@@ -2,6 +2,8 @@
 
 Dự án môn **CSC14120 - Parallel Programming** về xây dựng pipeline ghép hai ảnh có vùng chồng lấp thành một ảnh panorama. Mục tiêu chính là triển khai cùng một pipeline qua nhiều phiên bản, sau đó đo và phân tích hiệu năng giữa CPU, CUDA cơ bản và các phiên bản CUDA được tối ưu.
 
+Stage 1 V0 đã có source, cấu hình, kiểm thử và notebook riêng; xem [hướng dẫn preprocessing](README_STAGE1.md).
+
 ## Tổng quan project
 
 Pipeline dự kiến gồm sáu giai đoạn:

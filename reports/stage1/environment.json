@@ -1,0 +1,60 @@
+{
+  "cpu": "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics",
+  "logical_cpus": 16,
+  "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.43",
+  "python": "3.13.13",
+  "gpu_used": false,
+  "v0_threads": 1,
+  "compiler": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "flags": [
+    "-std=c++17",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-ffp-contract=off",
+    "-Isrc/include",
+    "-Isrc/1-preprocessing"
+  ],
+  "core_sources": [
+    "src/1-preprocessing/V0-coverting-grayscale.cpp",
+    "src/1-preprocessing/V0-bluring.cpp",
+    "src/1-preprocessing/stage1.cpp"
+  ],
+  "source_sha256": {
+    "src/1-preprocessing/V0-bluring.cpp": "aa077f6187e3aaa5cb2c20b6efb22bb10a734681c761baba21d0531fb5c5f2fb",
+    "src/1-preprocessing/V0-coverting-grayscale.cpp": "ef6eea8f23540ef69a13f721ea72b95096fed72eb4cbeb046b810904d1ee4c06",
+    "src/1-preprocessing/stage1.cpp": "7fa93a47607fb5961b3729b10b0a1ba708201df7f12dd1dc9b4ffb597762a4c4",
+    "src/1-preprocessing/stage1.hpp": "6b446beacc4268da451f80f19e4f97fbed3007ca7b99397ca276ed3d44b9d17f",
+    "src/1-preprocessing/stage1_cli.cpp": "677fec9aeebb8aa0809c581def213307a58a3f32c8964a8cd5c9b781cb0d3c6f",
+    "src/1-preprocessing/stage1_internal.hpp": "53882e9e04e22a4c5e31e86b459ab36d5ee3fd30150c2820aa6958a84c32259e",
+    "src/1-preprocessing/stb_impl.cpp": "f168feef18e58acfae40beab58c2c176702faa2a5bdeefa1aed6c89a0b4338cc",
+    "src/2-keypoint-detection/V0-haris.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/3-description/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/4-matching/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/5-homography-estimation/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/6-warping-blending/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/base/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/benchmark/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/include/data.h": "1872bf415e722b00412bd1aaa4332e425bc16328f8db5088bc3007a58e343b22",
+    "src/include/data.hpp": "84e8234400cea6175d0abced3442ef9836d7762a63868f7057197207e80f5142",
+    "src/include/image.hpp": "6a396fe4c1951bbcee93e7aa4733aadaf3425a0ec770cb8410c3cf3d87ed0f5f",
+    "src/include/service.h": "45608089cdea4b1866c5166d52c85743ff59a50e545bba964e3048e405be74fa",
+    "src/include/service.hpp": "69cd55878d2445767f5328fe482cdab65313c1bafe3ed638ec250acb3f1c1509",
+    "src/main.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/third_party/stb/stb_image.h": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+    "src/third_party/stb/stb_image_write.h": "cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05",
+    "src/utils/keep.cpp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "libraries": {
+    "numpy": "2.5.4",
+    "pillow": "12.3.0",
+    "opencv-python-headless": "5.0.0.93",
+    "nbformat": "5.11.1",
+    "nbclient": "0.11.0"
+  },
+  "clock": "std::chrono::high_resolution_clock",
+  "warmup_runs": 1,
+  "measured_runs_per_image": 5,
+  "io_and_reference_excluded": true
+}

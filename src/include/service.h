@@ -1,17 +1,4 @@
+// Author: Nguyen Tan Hung (23122007), assisted by OpenAI Codex.
+// Compatibility include for existing team code.
 #pragma once
-
-#include "data.h"
-#include <string>
-
-
-class Service{
-
-
-public:
-    virtual ~Service() = default;
-
-public:
-    virtual Output* execute(const Input*) const = 0;
-    virtual std::string getName() const = 0;
-    virtual double getExecutionTime() const = 0;
-};
+#include "service.hpp"
