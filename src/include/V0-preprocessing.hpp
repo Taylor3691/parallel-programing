@@ -107,22 +107,22 @@ public:
     double getExecutionTime() const override;
 
     // ==========================================
-    // Các hàm cá nhân của Controller
+    // Các hàm cá nhân của Controller (Phiên bản V0)
     // ==========================================
     // Chuyển đổi ảnh màu Stage1Input thành ảnh xám Stage1Output
-    Stage1Output grayscale(const Stage1Input& input);
+    Stage1Output V0_grayscale(const Stage1Input& input);
 
     // Làm mờ ảnh từ ảnh màu Stage1Input (chuyển xám -> làm mờ)
-    Stage1Output blur(const Stage1Input& input);
+    Stage1Output V0_blur(const Stage1Input& input);
 
     // Làm mờ ảnh từ ảnh xám Stage1Output
-    Stage1Output blur(const Stage1Output& input);
+    Stage1Output V0_blur(const Stage1Output& input);
 
     // Vừa grayscale vừa blur (chuyển xám trước, rồi làm mờ)
-    Stage1Output grayscaleThenBlur(const Stage1Input& input);
+    Stage1Output V0_grayscaleThenBlur(const Stage1Input& input);
 
     // Vừa grayscale vừa blur (làm mờ ảnh màu trước, rồi chuyển xám)
-    Stage1Output blurThenGrayscale(const Stage1Input& input);
+    Stage1Output V0_blurThenGrayscale(const Stage1Input& input);
 
 private:
     mutable PreprocessingTiming m_timing; // Struct đo và cộng dồn thời gian chạy

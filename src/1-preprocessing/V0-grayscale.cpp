@@ -4,8 +4,14 @@
 #include <algorithm>
 #include <cmath>
 
-// Chuyển đổi ảnh màu Stage1Input sang ảnh xám Stage1Output
-Stage1Output V0PreprocessingController::grayscale(const Stage1Input& input) {
+// Helper tính độ sáng điểm ảnh từ RGB theo chuẩn ITU-R BT.601
+static inline uint8_t V0_grayscale_calculate_luminance(uint8_t r, uint8_t g, uint8_t b) {
+    double grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
+    return static_cast<uint8_t>(std::clamp(std::round(grayVal), 0.0, 255.0));
+}
+
+// Chuyển đổi ảnh màu Stage1Input sang ảnh xám Stage1Output (Phiên bản tuần tự V0)
+Stage1Output V0PreprocessingController::V0_grayscale(const Stage1Input& input) {
     auto startTime = std::chrono::high_resolution_clock::now();
 
     const ColorImage& colorImg = input.getImage();
@@ -18,9 +24,7 @@ Stage1Output V0PreprocessingController::grayscale(const Stage1Input& input) {
         for (int x = 0; x < width; ++x) {
             uint8_t r = 0, g = 0, b = 0;
             colorImg.getPixel(x, y, r, g, b);
-            // Công thức chuyển đổi ảnh xám chuẩn ITU-R BT.601
-            double grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
-            grayImg.setPixel(x, y, static_cast<uint8_t>(std::clamp(std::round(grayVal), 0.0, 255.0)));
+            grayImg.setPixel(x, y, V0_grayscale_calculate_luminance(r, g, b));
         }
     }
 
@@ -30,4 +34,3 @@ Stage1Output V0PreprocessingController::grayscale(const Stage1Input& input) {
 
     return Stage1Output(grayImg, input.getImageId());
 }
-

@@ -5,8 +5,8 @@
 #include <cmath>
 #include <vector>
 
-// Hàm phản chiếu biên BORDER_REFLECT_101
-static inline int reflect101(int p, int len) {
+// Helper phản chiếu biên BORDER_REFLECT_101
+static inline int V0_blur_reflect101(int p, int len) {
     if (len <= 1) return 0;
     while (p < 0 || p >= len) {
         if (p < 0) p = -p;
@@ -15,8 +15,8 @@ static inline int reflect101(int p, int len) {
     return p;
 }
 
-// Tạo ma trận trọng số Gaussian 5x5, sigma = 1.0
-static std::vector<double> createGaussianKernel5x5(double sigma = 1.0) {
+// Helper tạo ma trận trọng số Gaussian 5x5, sigma = 1.0
+static std::vector<double> V0_blur_create_gaussian_kernel_5x5(double sigma = 1.0) {
     const int ksize = 5;
     const int radius = 2;
     std::vector<double> weights(ksize * ksize);
@@ -34,8 +34,8 @@ static std::vector<double> createGaussianKernel5x5(double sigma = 1.0) {
     return weights;
 }
 
-// Hàm làm mờ ảnh mức xám GrayImage
-static GrayImage applyGaussianBlur(const GrayImage& src, double sigma = 1.0) {
+// Helper thực hiện lọc làm mờ Gaussian trên ảnh mức xám GrayImage
+static GrayImage V0_blur_apply_gaussian_gray(const GrayImage& src, double sigma = 1.0) {
     int w = src.getWidth();
     int h = src.getHeight();
     if (w <= 0 || h <= 0) return GrayImage();
@@ -43,15 +43,15 @@ static GrayImage applyGaussianBlur(const GrayImage& src, double sigma = 1.0) {
     GrayImage dst(w, h);
     const int ksize = 5;
     const int radius = 2;
-    std::vector<double> kernel = createGaussianKernel5x5(sigma);
+    std::vector<double> kernel = V0_blur_create_gaussian_kernel_5x5(sigma);
 
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             double sum = 0.0;
             for (int ky = -radius; ky <= radius; ++ky) {
-                int py = reflect101(y + ky, h);
+                int py = V0_blur_reflect101(y + ky, h);
                 for (int kx = -radius; kx <= radius; ++kx) {
-                    int px = reflect101(x + kx, w);
+                    int px = V0_blur_reflect101(x + kx, w);
                     sum += src.at(px, py) * kernel[(ky + radius) * ksize + (kx + radius)];
                 }
             }
@@ -61,11 +61,11 @@ static GrayImage applyGaussianBlur(const GrayImage& src, double sigma = 1.0) {
     return dst;
 }
 
-// 1. Làm mờ ảnh từ ảnh xám Stage1Output
-Stage1Output V0PreprocessingController::blur(const Stage1Output& input) {
+// 1. Làm mờ ảnh từ ảnh xám Stage1Output (Phiên bản V0)
+Stage1Output V0PreprocessingController::V0_blur(const Stage1Output& input) {
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    GrayImage blurredImg = applyGaussianBlur(input.getGrayImage(), 1.0);
+    GrayImage blurredImg = V0_blur_apply_gaussian_gray(input.getGrayImage(), 1.0);
 
     auto endTime = std::chrono::high_resolution_clock::now();
     double elapsed_ms = std::chrono::duration<double, std::milli>(endTime - startTime).count();
@@ -74,11 +74,11 @@ Stage1Output V0PreprocessingController::blur(const Stage1Output& input) {
     return Stage1Output(blurredImg, input.getImageId());
 }
 
-// 2. Làm mờ ảnh từ ảnh màu Stage1Input (chuyển xám rồi làm mờ)
-Stage1Output V0PreprocessingController::blur(const Stage1Input& input) {
+// 2. Làm mờ ảnh từ ảnh màu Stage1Input (chuyển xám rồi làm mờ - Phiên bản V0)
+Stage1Output V0PreprocessingController::V0_blur(const Stage1Input& input) {
     // Chuyển ảnh màu sang xám trước
-    Stage1Output grayOut = grayscale(input);
+    Stage1Output grayOut = V0_grayscale(input);
 
     // Sau đó làm mờ ảnh xám
-    return blur(grayOut);
+    return V0_blur(grayOut);
 }
