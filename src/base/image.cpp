@@ -4,8 +4,16 @@
 #include <cctype>
 
 #if !HAVE_OPENCV
-#include "../third_party/stb/stb_image.h"
-#include "../third_party/stb/stb_image_write.h"
+#if __has_include("../third-party/stb/stb_image.h")
+    #include "../third-party/stb/stb_image.h"
+    #include "../third-party/stb/stb_image_write.h"
+#elif __has_include("../third-party/stb/stb_image.h")
+    #include "../third-party/stb/stb_image.h"
+    #include "../third-party/stb/stb_image_write.h"
+#elif __has_include("stb_image.h")
+    #include "stb_image.h"
+    #include "stb_image_write.h"
+#endif
 #endif
 
 // ==========================================
