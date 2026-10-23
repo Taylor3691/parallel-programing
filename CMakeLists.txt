@@ -13,6 +13,7 @@ endif()
 # Include directories
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/base
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
 )
@@ -20,6 +21,7 @@ include_directories(
 # Core Stage 2 library
 add_library(stage2_harris STATIC
     src/2-keypoint-detection/V0-harris.cpp
+    src/base/image.cpp
 )
 
 # Test executable for Stage 2
