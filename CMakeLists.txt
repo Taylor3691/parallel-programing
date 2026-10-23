@@ -7,6 +7,17 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Tối ưu hóa hiệu năng biên dịch
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build" FORCE)
+endif()
+
+if(MSVC)
+    add_compile_options(/O2 /W3)
+else()
+    add_compile_options(-O3 -Wall)
+endif()
+
 # Tự động tìm OpenCV nếu môi trường có sẵn (như trên Colab)
 find_package(OpenCV QUIET)
 if(OpenCV_FOUND)
@@ -49,3 +60,11 @@ add_library(stage1_preprocessing STATIC
     src/1-preprocessing/V0-preprocessing-controller.cpp
 )
 target_link_libraries(stage1_preprocessing PUBLIC image_base)
+
+# Executable demo Stage 1 (demo 1 ảnh và demo toàn bộ ảnh kèm đo thời gian)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage1.cpp")
+    add_executable(demo_stage1
+        tests/demo_stage1.cpp
+    )
+    target_link_libraries(demo_stage1 PRIVATE stage1_preprocessing)
+endif()
