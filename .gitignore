@@ -1,2 +1,5 @@
-.venv
-documents/report/*
+.venv/
+.vscode/
+.tmp/
+build/
+output/

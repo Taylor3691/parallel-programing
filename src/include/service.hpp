@@ -1,12 +1,11 @@
 #pragma once
 
-#include "data.h"
+#include "data.hpp"
+
 #include <string>
 
 
-class Service{
-
-
+class Service {
 public:
     virtual ~Service() = default;
 
