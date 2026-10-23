@@ -1,5 +1,9 @@
-.venv
-documents/report/*
+.venv/
+.vscode/
+.tmp/
+build/
+output/
+
 
 # Stage 1 generated files
 build/

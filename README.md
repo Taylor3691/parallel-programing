@@ -42,33 +42,40 @@ Repository đang ở giai đoạn khởi tạo và phân chia các stage:
 ## Cấu trúc hiện tại
 
 ```text
-parallel-programing/
+image-stitching/
+|-- CMakeLists.txt
 |-- README.md
 |-- PROJECT_PLAN.md
 |-- documents/
 |   |-- proposal/
 |   |-- report/
+|   |   `-- stage2_harris_report.ipynb
 |   `-- requirements/
 |       |-- Final.pdf
 |       `-- MidTerm.pdf
-|-- notebooks/
-|   |-- report.ipynb
-|   |-- V0/
-|   `-- V1/
 |-- src/
 |   |-- 1-preprocessing/
 |   |   |-- V0-bluring.cpp
 |   |   `-- V0-coverting-grayscale.cpp
 |   |-- 2-keypoint-detection/
-|   |   `-- V0-haris.cpp
+|   |   |-- V0-harris.cpp
+|   |   |-- V0-harris.hpp
+|   |   `-- stage2_types.hpp
 |   |-- 3-description/
 |   |-- 4-matching/
 |   |-- 5-homography-estimation/
 |   |-- 6-warping-blending/
-|   |-- base/
-|   |-- benchmark/
+|   |-- include/
+|   |   |-- data.hpp
+|   |   |-- image.hpp
+|   |   `-- service.hpp
 |   |-- utils/
+|   |   |-- image_io.cpp
+|   |   |-- image_io.hpp
+|   |   `-- timer.hpp
 |   `-- main.cpp
+|-- tests/
+|   `-- test_stage2.cpp
 `-- .gitignore
 ```
 
