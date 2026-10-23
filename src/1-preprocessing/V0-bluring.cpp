@@ -1,52 +1,84 @@
-// Author: Nguyen Tan Hung (23122007), assisted by OpenAI Codex.
-// Direct Gaussian convolution; border semantics match OpenCV REFLECT_101/REPLICATE.
-#include "stage1_internal.hpp"
+#include "V0-preprocessing.hpp"
+
+#include <chrono>
 #include <algorithm>
 #include <cmath>
-namespace stage1_detail {
-std::vector<double> kernel(const Stage1Config& c) {
-    validate_config(c);
-    int radius=c.kernel_size/2;
-    std::vector<double> weights(static_cast<std::size_t>(c.kernel_size)*c.kernel_size);
-    double sum=0;
-    for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x) {
-        double dx=x/c.sigma,dy=y/c.sigma;
-        // The Gaussian prefactor cancels during normalization.
-        // Division before squaring avoids underflow of sigma*sigma.
-        double w=std::exp(-0.5*(dx*dx+dy*dy));
-        weights[static_cast<std::size_t>(y+radius)*c.kernel_size+x+radius]=w;sum+=w;
+#include <vector>
+
+// Hàm phản chiếu biên BORDER_REFLECT_101
+static inline int reflect101(int p, int len) {
+    if (len <= 1) return 0;
+    while (p < 0 || p >= len) {
+        if (p < 0) p = -p;
+        else if (p >= len) p = 2 * len - 2 - p;
     }
-    for(auto& w:weights) w/=sum;
+    return p;
+}
+
+// Tạo ma trận trọng số Gaussian 5x5, sigma = 1.0
+static std::vector<double> createGaussianKernel5x5(double sigma = 1.0) {
+    const int ksize = 5;
+    const int radius = 2;
+    std::vector<double> weights(ksize * ksize);
+    double sum = 0.0;
+    for (int y = -radius; y <= radius; ++y) {
+        for (int x = -radius; x <= radius; ++x) {
+            double w = std::exp(-(x * x + y * y) / (2.0 * sigma * sigma));
+            weights[(y + radius) * ksize + (x + radius)] = w;
+            sum += w;
+        }
+    }
+    for (double& w : weights) {
+        w /= sum;
+    }
     return weights;
 }
-int border_index(int index,int length,BorderMode mode) {
-    if(index>=0 && index<length) return index;
-    if(length==1) return 0;
-    if(mode==BorderMode::Replicate) return std::clamp(index,0,length-1);
-    long long period=2LL*(length-1),p=index%period;
-    if(p<0) p+=period;
-    return static_cast<int>(p<length?p:period-p);
-}
-GrayImage blur_with_kernel(const GrayImage& gray,const Stage1Config& c,const std::vector<double>& weights) {
-    validate_gray(gray);
-    GrayImage out(gray.width,gray.height);
-    int radius=c.kernel_size/2;
-    for(int y=0;y<gray.height;++y) for(int x=0;x<gray.width;++x) {
-        double value=0;
-        for(int ky=0;ky<c.kernel_size;++ky) {
-            int sy=border_index(y+ky-radius,gray.height,c.border_mode);
-            auto row=static_cast<std::size_t>(sy)*gray.width;
-            for(int kx=0;kx<c.kernel_size;++kx) {
-                int sx=border_index(x+kx-radius,gray.width,c.border_mode);
-                value+=gray.data[row+sx]*weights[static_cast<std::size_t>(ky)*c.kernel_size+kx];
+
+// Hàm làm mờ ảnh mức xám GrayImage
+static GrayImage applyGaussianBlur(const GrayImage& src, double sigma = 1.0) {
+    int w = src.getWidth();
+    int h = src.getHeight();
+    if (w <= 0 || h <= 0) return GrayImage();
+
+    GrayImage dst(w, h);
+    const int ksize = 5;
+    const int radius = 2;
+    std::vector<double> kernel = createGaussianKernel5x5(sigma);
+
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            double sum = 0.0;
+            for (int ky = -radius; ky <= radius; ++ky) {
+                int py = reflect101(y + ky, h);
+                for (int kx = -radius; kx <= radius; ++kx) {
+                    int px = reflect101(x + kx, w);
+                    sum += src.at(px, py) * kernel[(ky + radius) * ksize + (kx + radius)];
+                }
             }
+            dst.setPixel(x, y, static_cast<uint8_t>(std::clamp(std::round(sum), 0.0, 255.0)));
         }
-        out.data[static_cast<std::size_t>(y)*gray.width+x]=quantize(value);
     }
-    return out;
+    return dst;
 }
+
+// 1. Làm mờ ảnh từ ảnh xám Stage1Output
+Stage1Output V0PreprocessingController::blur(const Stage1Output& input) {
+    auto startTime = std::chrono::high_resolution_clock::now();
+
+    GrayImage blurredImg = applyGaussianBlur(input.getGrayImage(), 1.0);
+
+    auto endTime = std::chrono::high_resolution_clock::now();
+    double elapsed_ms = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+    m_timing.blur_time_ms += elapsed_ms; // Cộng dồn thời gian làm mờ
+
+    return Stage1Output(blurredImg, input.getImageId());
 }
-GrayImage V0__preprocessing_gaussian_blur(const GrayImage& gray,const Stage1Config& c) {
-    auto weights=stage1_detail::kernel(c);
-    return stage1_detail::blur_with_kernel(gray,c,weights);
+
+// 2. Làm mờ ảnh từ ảnh màu Stage1Input (chuyển xám rồi làm mờ)
+Stage1Output V0PreprocessingController::blur(const Stage1Input& input) {
+    // Chuyển ảnh màu sang xám trước
+    Stage1Output grayOut = grayscale(input);
+
+    // Sau đó làm mờ ảnh xám
+    return blur(grayOut);
 }

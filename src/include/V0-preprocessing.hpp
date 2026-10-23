@@ -118,6 +118,12 @@ public:
     // Làm mờ ảnh từ ảnh xám Stage1Output
     Stage1Output blur(const Stage1Output& input);
 
+    // Vừa grayscale vừa blur (chuyển xám trước, rồi làm mờ)
+    Stage1Output grayscaleThenBlur(const Stage1Input& input);
+
+    // Vừa grayscale vừa blur (làm mờ ảnh màu trước, rồi chuyển xám)
+    Stage1Output blurThenGrayscale(const Stage1Input& input);
+
 private:
     mutable PreprocessingTiming m_timing; // Struct đo và cộng dồn thời gian chạy
 };

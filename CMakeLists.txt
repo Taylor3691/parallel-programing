@@ -42,3 +42,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_image.cpp")
 endif()
 
 # Stage 1: Preprocessing
+add_library(stage1_preprocessing STATIC
+    src/1-preprocessing/V0-data.cpp
+    src/1-preprocessing/V0-grayscale.cpp
+    src/1-preprocessing/V0-bluring.cpp
+    src/1-preprocessing/V0-preprocessing-controller.cpp
+)
+target_link_libraries(stage1_preprocessing PUBLIC image_base)
