@@ -3,6 +3,7 @@
 .tmp/
 build/
 output/
+report/
 
 
 # Stage 1 generated files
