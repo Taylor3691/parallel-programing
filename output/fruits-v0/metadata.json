@@ -1,0 +1,13 @@
+{
+  "algorithm": "SIFT-style DoG",
+  "image_id": "fruits",
+  "device": "CPU (single thread)",
+  "version": 0,
+  "width": 512,
+  "height": 480,
+  "keypoints": 210,
+  "runs": 5,
+  "config": {"num_octaves": 4, "scales_per_octave": 3, "base_sigma": 1.60000002, "input_sigma": 0.5, "response_threshold": 0.0399999991, "edge_threshold": 10, "refinement_steps": 5, "nms_radius": 3, "max_keypoints": 2000, "border_size": 8},
+  "mean_ms": {"pyramid": 92.1889788, "detection": 18.519339, "selection": 0.0616022, "response": 3.7913648, "visualization": 1.1242944, "device_stages": 0, "transfer": 0, "end_to_end": 117.011711},
+  "minimum_end_to_end_ms": 110.930192
+}
