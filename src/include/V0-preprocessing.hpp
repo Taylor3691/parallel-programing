@@ -33,6 +33,35 @@ private:
 };
 
 
-class  Stage1Output : public Output{
+class Stage1Output : public Output {
+public:
+    // Constructors & Destructor
+    Stage1Output();
+    explicit Stage1Output(const GrayImage& blurred, const std::string& imageId = "");
+    Stage1Output(const GrayImage& grayscale, const GrayImage& blurred, const std::string& imageId = "");
+    ~Stage1Output() override;
 
+    // Getters & Setters
+    const GrayImage& getGrayscale() const;
+    void setGrayscale(const GrayImage& grayscale);
+    const GrayImage& getBlurred() const;
+    void setBlurred(const GrayImage& blurred);
+    const std::string& getImageId() const;
+    void setImageId(const std::string& imageId);
+
+public:
+    // Các hàm khuôn mẫu (Override từ Object/Output)
+    std::string getType() const override;
+    std::string printInfo() const override;
+    Object* clone() const override;
+    void clear() override;
+
+    // Hàm chức năng của class
+    bool save(const std::string& filePath) const;
+    bool save(const std::string& grayPath, const std::string& blurPath) const;
+
+private:
+    GrayImage m_grayscale;
+    GrayImage m_blurred;
+    std::string m_imageId;
 };
