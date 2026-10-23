@@ -1,6 +1,8 @@
+# Cấu hình phiên bản
 cmake_minimum_required(VERSION 3.16)
 project(ImageStitching LANGUAGES CXX)
 
+# Cấu hình chuẩn C++
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -26,7 +28,6 @@ include_directories(
 # Thư viện core xử lý ảnh dùng chung
 add_library(image_base STATIC
     src/base/image.cpp
-    src/1-preprocessing/stb_impl.cpp
 )
 if(OpenCV_FOUND)
     target_link_libraries(image_base PUBLIC ${OpenCV_LIBS})
@@ -40,22 +41,4 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_image.cpp")
     target_link_libraries(test_image PRIVATE image_base)
 endif()
 
-# Stage 2 Harris library
-add_library(stage2_harris STATIC
-    src/2-keypoint-detection/V0-harris.cpp
-)
-target_link_libraries(stage2_harris PUBLIC image_base)
-
-# Test executable cho Stage 2
-add_executable(test_stage2
-    tests/test_stage2.cpp
-    src/utils/image_io.cpp
-)
-target_link_libraries(test_stage2 PRIVATE stage2_harris image_base)
-
-# Main pipeline executable
-add_executable(image_stitching_app
-    src/main.cpp
-)
-target_link_libraries(image_stitching_app PRIVATE stage2_harris image_base)
-
+# Stage 1: Preprocessing
