@@ -1,6 +1,7 @@
 #pragma once
 
 #include "image.hpp"
+#include "service.hpp"
 #include <string>
 
 class Stage1Input : public Input {
@@ -42,10 +43,8 @@ public:
     ~Stage1Output() override;
 
     // Getters & Setters
-    const GrayImage& getGrayscale() const;
-    void setGrayscale(const GrayImage& grayscale);
-    const GrayImage& getBlurred() const;
-    void setBlurred(const GrayImage& blurred);
+    const GrayImage& getGrayImage() const;
+    void setGrayImage(const GrayImage& grayscale);
     const std::string& getImageId() const;
     void setImageId(const std::string& imageId);
 
@@ -61,7 +60,64 @@ public:
     bool save(const std::string& grayPath, const std::string& blurPath) const;
 
 private:
-    GrayImage m_grayscale;
-    GrayImage m_blurred;
+    GrayImage m_image;
     std::string m_imageId;
+};
+
+
+/**
+ * @struct PreprocessingTiming
+ * @brief Struct đo thời gian thực thi (cộng dồn) của các hàm tiền xử lý.
+ */
+struct PreprocessingTiming {
+    double grayscale_time_ms = 0.0; ///< Thời gian chuyển đổi ảnh xám (ms, cộng dồn)
+    double blur_time_ms = 0.0;      ///< Thời gian làm mờ ảnh (ms, cộng dồn)
+};
+
+
+/**
+ * @class V0PreprocessingController
+ * @brief Controller điều khiển các hành vi trong stage tiền xử lý (Stage 1), kế thừa từ Service.
+ */
+class V0PreprocessingController : public Service {
+public:
+    // ==========================================
+    // Constructors & Destructor
+    // ==========================================
+    V0PreprocessingController();
+    ~V0PreprocessingController() override;
+
+    // ==========================================
+    // Getters & Setters quản lý thời gian
+    // ==========================================
+    const PreprocessingTiming& getTiming() const;
+    void setTiming(const PreprocessingTiming& timing);
+
+    double getGrayscaleTime() const;
+    double getBlurTime() const;
+    double getTotalTime() const;
+    void resetTiming();
+
+public:
+    // ==========================================
+    // Các hàm khuôn mẫu 
+    // ==========================================
+    Output* execute(const Input* input) const override;
+    std::string getName() const override;
+    double getExecutionTime() const override;
+
+    // ==========================================
+    // Các hàm cá nhân của Controller
+    // ==========================================
+    // Chuyển đổi ảnh màu Stage1Input thành ảnh xám Stage1Output
+    Stage1Output grayscale(const Stage1Input& input);
+
+    // Làm mờ ảnh từ ảnh màu Stage1Input (chuyển xám -> làm mờ)
+    Stage1Output blur(const Stage1Input& input);
+
+    // Làm mờ ảnh từ ảnh xám Stage1Output
+    Stage1Output blur(const Stage1Output& input);
+
+private:
+    mutable PreprocessingTiming m_timing; // Struct đo và cộng dồn thời gian chạy
 };
