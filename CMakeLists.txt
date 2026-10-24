@@ -134,6 +134,7 @@ endif()
 
 # Stage 5: Homography Estimation (RANSAC V0)
 add_library(stage5_homography STATIC
+    src/5-homography-estimation/V0-data.cpp
     src/5-homography-estimation/V0-homography-algorithm.cpp
     src/5-homography-estimation/V0-homography-config.cpp
     src/5-homography-estimation/V0-homography-controller.cpp
