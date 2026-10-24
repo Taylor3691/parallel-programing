@@ -1,4 +1,4 @@
-#include "V0-BRIEF-config.hpp"
+#include "V0-BRIEF.hpp"
 
 #include <algorithm>
 #include <cctype>

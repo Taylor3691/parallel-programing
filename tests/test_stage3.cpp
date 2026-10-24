@@ -1,5 +1,5 @@
 #include "V0-BRIEF.hpp"
-#include "V0-BRIEF-config.hpp"
+
 #include "image.hpp"
 
 #include <algorithm>
