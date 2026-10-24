@@ -187,3 +187,4 @@ Stage2Output V0FASTController::V0_keypoint_detection_FAST(const Stage2Input& inp
 
     return output;
 }
+

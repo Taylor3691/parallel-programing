@@ -11,10 +11,33 @@
 // Stage3Input implementation
 // =========================================================================
 
+Stage3Input::Stage3Input() = default;
+
+Stage3Input::Stage3Input(const GrayImage& img, const std::vector<Keypoint>& kps, const std::string& id)
+    : image(img), keypoints(kps), image_id(id) {
+    for (auto& kp : keypoints) {
+        if (kp.image_id.empty()) {
+            kp.image_id = image_id;
+        }
+    }
+}
+
+Stage3Input::Stage3Input(const Stage2Output& stage2Output)
+    : image(stage2Output.getSourceImage()),
+      keypoints(stage2Output.getKeypoints()),
+      image_id(stage2Output.getImageId()) {
+    // Tự động đồng bộ image_id cho từng keypoint nếu chưa có
+    for (auto& kp : keypoints) {
+        if (kp.image_id.empty()) {
+            kp.image_id = image_id;
+        }
+    }
+}
+
 std::string Stage3Input::printInfo() const {
     std::ostringstream oss;
     oss << "[Stage3Input] image_id: " << (image_id.empty() ? "N/A" : image_id)
-        << ", dimensions: " << image.width << "x" << image.height
+        << ", dimensions: " << image.getWidth() << "x" << image.getHeight()
         << ", keypoints: " << keypoints.size();
     return oss.str();
 }
@@ -133,11 +156,8 @@ void V0BriefController::validateInput(const Stage3Input& input) const {
     if (input.image.empty()) {
         throw std::invalid_argument("[V0BriefController] Input image is empty");
     }
-    if (input.image.width <= 0 || input.image.height <= 0) {
+    if (input.image.getWidth() <= 0 || input.image.getHeight() <= 0) {
         throw std::invalid_argument("[V0BriefController] Invalid image dimensions");
-    }
-    if (input.image.data.size() < static_cast<std::size_t>(input.image.width * input.image.height)) {
-        throw std::invalid_argument("[V0BriefController] Image data buffer size does not match width * height");
     }
 }
 
@@ -153,18 +173,52 @@ Output* V0BriefController::execute(const Input* input) const {
         throw std::invalid_argument("[V0BriefController] Null input pointer provided");
     }
 
+    // Trường hợp 1: Input trực tiếp là Stage3Input
     const auto* stage3_input = dynamic_cast<const Stage3Input*>(input);
-    if (!stage3_input) {
-        throw std::invalid_argument("[V0BriefController] Input object is not of type Stage3Input");
+    if (stage3_input) {
+        validateConfig();
+        validateInput(*stage3_input);
+
+        Stage3Output result = V0__description_BRIEF(*stage3_input, config_);
+        execution_time_ms_ = result.timing.total_ms;
+        return new Stage3Output(result);
     }
 
+    // Trường hợp 2: Input truyền từ Stage 2 (Stage2Output)
+    const auto* stage2_output = dynamic_cast<const Stage2Output*>(input);
+    if (stage2_output) {
+        Stage3Input convertedInput(*stage2_output);
+        validateConfig();
+        validateInput(convertedInput);
+
+        Stage3Output result = V0__description_BRIEF(convertedInput, config_);
+        execution_time_ms_ = result.timing.total_ms;
+        return new Stage3Output(result);
+    }
+
+    throw std::invalid_argument("[V0BriefController] Input object must be of type Stage3Input or Stage2Output");
+}
+
+Stage3Output V0BriefController::V0_description_BRIEF(const Stage3Input& input) {
+    return V0_description_BRIEF(input, config_);
+}
+
+Stage3Output V0BriefController::V0_description_BRIEF(const Stage3Input& input, const BriefConfig& config) {
     validateConfig();
-    validateInput(*stage3_input);
-
-    Stage3Output result = V0__description_BRIEF(*stage3_input, config_);
+    validateInput(input);
+    Stage3Output result = V0__description_BRIEF(input, config);
     execution_time_ms_ = result.timing.total_ms;
+    return result;
+}
 
-    return new Stage3Output(result);
+Stage3Output V0BriefController::V0_description_BRIEF(const Stage2Output& stage2Output) {
+    Stage3Input s3Input(stage2Output);
+    return V0_description_BRIEF(s3Input, config_);
+}
+
+Stage3Output V0BriefController::V0_description_BRIEF(const Stage2Output& stage2Output, const BriefConfig& config) {
+    Stage3Input s3Input(stage2Output);
+    return V0_description_BRIEF(s3Input, config);
 }
 
 std::string V0BriefController::getName() const {

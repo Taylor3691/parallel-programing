@@ -321,3 +321,4 @@ std::vector<Keypoint> V0FASTController::V0_keypoint_detection_FAST_select_top_k(
     sortedKeypoints.resize(static_cast<std::size_t>(maxKeypoints));
     return sortedKeypoints;
 }
+

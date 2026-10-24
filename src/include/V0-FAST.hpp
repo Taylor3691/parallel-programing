@@ -24,9 +24,12 @@ struct Keypoint {
     float size = 7.0f;      ///< Kích thước lân cận (mặc định 7 pixel đường kính)
     float angle = -1.0f;    ///< Hướng của keypoint (-1 nếu chưa tính hướng)
     int octave = 0;         ///< Tầng kim tự tháp ảnh (scale space)
+    float scale = 1.0f;     ///< Hệ số tỉ lệ (tương thích Stage 3)
+    std::string image_id;   ///< Định danh ảnh (tương thích Stage 3)
 
     Keypoint();
     Keypoint(float x, float y, float response = 0.0f, float size = 7.0f, float angle = -1.0f, int octave = 0);
+    Keypoint(float x, float y, float response, float scale, float angle, const std::string& imageId);
 };
 
 /**

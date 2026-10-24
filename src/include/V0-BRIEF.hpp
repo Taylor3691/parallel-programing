@@ -3,7 +3,7 @@
 #include "service.hpp"
 #include "data.hpp"
 #include "image.hpp"
-#include "stage2_types.hpp"
+#include "V0-FAST.hpp"
 
 #include <array>
 #include <cstddef>
@@ -99,12 +99,31 @@ struct BriefDescriptor {
 /**
  * @brief Input payload for Stage 3 Description.
  * Contains the grayscale/blurred image from Stage 1 and keypoints from Stage 2.
+ * Tương thích linh hoạt với cả dữ liệu thủ công và kết quả Stage2Output từ Stage 2.
  */
 class Stage3Input : public Input {
 public:
     GrayImage image;
     std::vector<Keypoint> keypoints;
     std::string image_id;
+
+public:
+    // Constructors
+    Stage3Input();
+    Stage3Input(const GrayImage& img, const std::vector<Keypoint>& kps, const std::string& id = "");
+    
+    // Constructor tương thích trực tiếp nhận kết quả Stage2Output từ Stage 2
+    explicit Stage3Input(const Stage2Output& stage2Output);
+
+    // Getters & Setters
+    const GrayImage& getImage() const { return image; }
+    void setImage(const GrayImage& img) { image = img; }
+
+    const std::vector<Keypoint>& getKeypoints() const { return keypoints; }
+    void setKeypoints(const std::vector<Keypoint>& kps) { keypoints = kps; }
+
+    const std::string& getImageId() const { return image_id; }
+    void setImageId(const std::string& id) { image_id = id; }
 
     std::string getType() const override { return "Stage3Input"; }
     std::string printInfo() const override;
@@ -239,6 +258,14 @@ Stage3Output V0__description_BRIEF(
     const BriefConfig& config
 );
 
+/**
+ * @brief Overload tương thích nhận trực tiếp Stage2Output từ Stage 2.
+ */
+Stage3Output V0__description_BRIEF(
+    const Stage2Output& stage2Output,
+    const BriefConfig& config
+);
+
 // =========================================================================
 // Stage 3 Service Controller
 // =========================================================================
@@ -253,6 +280,14 @@ public:
     Output* execute(const Input* input) const override;
     std::string getName() const override;
     double getExecutionTime() const override;
+
+    // Các hàm thực thi Stage 3 nhận Stage3Input
+    Stage3Output V0_description_BRIEF(const Stage3Input& input);
+    Stage3Output V0_description_BRIEF(const Stage3Input& input, const BriefConfig& config);
+
+    // Các hàm thực thi Stage 3 nhận trực tiếp Stage2Output từ Stage 2
+    Stage3Output V0_description_BRIEF(const Stage2Output& stage2Output);
+    Stage3Output V0_description_BRIEF(const Stage2Output& stage2Output, const BriefConfig& config);
 
     const BriefConfig& getConfig() const { return config_; }
     void setConfig(const BriefConfig& config) { config_ = config; }

@@ -257,3 +257,12 @@ Stage3Output V0__description_BRIEF(
 
     return output;
 }
+
+
+Stage3Output V0__description_BRIEF(
+    const Stage2Output& stage2Output,
+    const BriefConfig& config
+) {
+    Stage3Input s3Input(stage2Output);
+    return V0__description_BRIEF(s3Input, config);
+}

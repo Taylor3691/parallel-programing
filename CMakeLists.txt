@@ -34,6 +34,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3-description
 )
 
 # Thư viện core xử lý ảnh dùng chung
@@ -66,10 +67,41 @@ add_library(stage1_preprocessing STATIC
 )
 target_link_libraries(stage1_preprocessing PUBLIC image_base)
 
-# Executable demo Stage 1 (demo 1 ảnh và demo toàn bộ ảnh kèm đo thời gian)
+# Executable demo Stage 1
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage1.cpp")
     add_executable(demo_stage1
         tests/demo_stage1.cpp
     )
     target_link_libraries(demo_stage1 PRIVATE stage1_preprocessing)
+endif()
+
+# Stage 2: Keypoint Detection (FAST V0)
+add_library(stage2_keypoint_detection STATIC
+    src/2-keypoint-detection/V0-data.cpp
+    src/2-keypoint-detection/V0-FAST-algorithm.cpp
+    src/2-keypoint-detection/V0-FAST-controller.cpp
+)
+target_link_libraries(stage2_keypoint_detection PUBLIC stage1_preprocessing)
+
+# Executable demo Stage 2 (FAST)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage2.cpp")
+    add_executable(demo_stage2
+        tests/demo_stage2.cpp
+    )
+    target_link_libraries(demo_stage2 PRIVATE stage2_keypoint_detection)
+endif()
+
+# Stage 3: Feature Description (BRIEF V0)
+add_library(stage3_description STATIC
+    src/3-description/V0-BRIEF-algorithm.cpp
+    src/3-description/V0-BRIEF-config.cpp
+    src/3-description/V0-BRIEF-controller.cpp
+)
+target_link_libraries(stage3_description PUBLIC stage2_keypoint_detection)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage3.cpp")
+    add_executable(test_stage3
+        tests/test_stage3.cpp
+    )
+    target_link_libraries(test_stage3 PRIVATE stage3_description)
 endif()

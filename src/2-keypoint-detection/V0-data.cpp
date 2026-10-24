@@ -14,7 +14,11 @@
 Keypoint::Keypoint() = default;
 
 Keypoint::Keypoint(float xCoord, float yCoord, float resp, float sz, float ang, int oct)
-    : x(xCoord), y(yCoord), response(resp), size(sz), angle(ang), octave(oct) {
+    : x(xCoord), y(yCoord), response(resp), size(sz), angle(ang), octave(oct), scale(sz / 7.0f), image_id("") {
+}
+
+Keypoint::Keypoint(float xCoord, float yCoord, float resp, float sc, float ang, const std::string& imgId)
+    : x(xCoord), y(yCoord), response(resp), size(sc * 7.0f), angle(ang), octave(0), scale(sc), image_id(imgId) {
 }
 
 

@@ -2,12 +2,14 @@
 #include "V0-BRIEF-config.hpp"
 #include "image.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -206,13 +208,13 @@ bool test_photometric_invariance() {
     // Modified 1: Add constant brightness offset +30
     GrayImage bright(W, H, 0);
     for (int i = 0; i < W * H; ++i) {
-        bright.data[i] = static_cast<uint8_t>(std::min(255, base.data[i] + 30));
+        bright.at(i % W, i / W) = static_cast<uint8_t>(std::min(255, base.at(i % W, i / W) + 30));
     }
 
     // Modified 2: Linear contrast scaling * 1.2
     GrayImage contrast(W, H, 0);
     for (int i = 0; i < W * H; ++i) {
-        contrast.data[i] = static_cast<uint8_t>(std::min(255, static_cast<int>(base.data[i] * 1.2f)));
+        contrast.at(i % W, i / W) = static_cast<uint8_t>(std::min(255, static_cast<int>(base.at(i % W, i / W) * 1.2f)));
     }
 
     BriefConfig cfg;
@@ -469,6 +471,46 @@ bool test_generate_worked_example() {
 // -----------------------------------------------------------------------------
 // Main Test Runner
 // -----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// Test 15: Stage 2 -> Stage 3 Interoperability
+// -----------------------------------------------------------------------------
+bool test_stage2_stage3_interoperability() {
+    const int W = 100, H = 100;
+    GrayImage img(W, H, 128);
+    for (int y = 20; y < 80; ++y) {
+        for (int x = 20; x < 80; ++x) {
+            img.at(x, y) = static_cast<uint8_t>((x * 7 + y * 13) % 256);
+        }
+    }
+
+    std::vector<Keypoint> kps;
+    kps.emplace_back(50.0f, 50.0f, 40.0f, 16.0f, 0.0f, 0);
+    kps.emplace_back(30.0f, 30.0f, 50.0f, 16.0f, 0.0f, 0);
+
+    Stage2Output s2Out(kps, img, "interop_test_img");
+
+    // 1. Direct construction of Stage3Input from Stage2Output
+    Stage3Input s3In(s2Out);
+    TEST_ASSERT(s3In.image_id == "interop_test_img", "Image ID not propagated to Stage3Input");
+    TEST_ASSERT(s3In.keypoints.size() == 2, "Keypoints count mismatch in Stage3Input conversion");
+    TEST_ASSERT(s3In.image.getWidth() == W && s3In.image.getHeight() == H, "Image dimensions mismatch");
+
+    // 2. Typed call to V0BriefController::V0_description_BRIEF(Stage2Output)
+    V0BriefController controller;
+    Stage3Output s3Out1 = controller.V0_description_BRIEF(s2Out);
+    TEST_ASSERT(s3Out1.descriptors.size() == 2, "Expected 2 descriptors from typed call");
+
+    // 3. Polymorphic call to Service::execute with Stage3Input constructed from Stage2Output
+    const Service* svc = &controller;
+    std::unique_ptr<Output> outPtr(svc->execute(&s3In));
+    TEST_ASSERT(outPtr != nullptr, "Polymorphic execute returned null pointer");
+    auto* s3OutPolymorphic = dynamic_cast<Stage3Output*>(outPtr.get());
+    TEST_ASSERT(s3OutPolymorphic != nullptr, "Polymorphic output is not Stage3Output");
+    TEST_ASSERT(s3OutPolymorphic->descriptors.size() == 2, "Expected 2 descriptors from polymorphic call");
+
+    return true;
+}
+
 int main() {
     std::cout << "======================================================" << std::endl;
     std::cout << "       Running Stage 3 (BRIEF V0) Unit Test Suite     " << std::endl;
@@ -488,6 +530,7 @@ int main() {
     RUN_TEST(test_config_io);
     RUN_TEST(test_output_export);
     RUN_TEST(test_generate_worked_example);
+    RUN_TEST(test_stage2_stage3_interoperability);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;
