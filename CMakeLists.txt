@@ -45,7 +45,12 @@ if(OpenCV_FOUND)
 endif()
 
 # File thực thi test đọc ảnh cơ bản
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_image.cpp")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_image.cpp")
+    add_executable(test_image
+        tests/test_image.cpp
+    )
+    target_link_libraries(test_image PRIVATE image_base)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_image.cpp")
     add_executable(test_image
         test_image.cpp
     )

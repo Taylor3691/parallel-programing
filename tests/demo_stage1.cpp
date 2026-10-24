@@ -208,11 +208,9 @@ void runAllImagesDemo(const std::string& rawDatasetDir, const std::string& outpu
         double imgBlurTime = controller.getBlurTime() - prevBlur;
         double imgTotalTime = imgGrayTime + imgBlurTime;
 
-        // Luu mot so anh tieu bieu ra thu muc output
-        if (i < 3 || i == imagePaths.size() - 1) {
-            std::string saveName = outDirResolved + "/" + filename + "_preprocessed.jpg";
-            output.save(saveName);
-        }
+        // Luu toan bo anh da xu ly vao thu muc output
+        std::string saveName = outDirResolved + "/" + filename;
+        output.save(saveName);
 
         // In dong ket qua
         std::cout << std::left 
