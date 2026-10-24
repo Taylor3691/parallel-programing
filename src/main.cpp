@@ -1,15 +1,14 @@
+#include "V0-BRIEF.hpp"
+#include "V0-BRIEF-config.hpp"
+
 #include <iostream>
 
-/**
- * @brief Top-level pipeline entry point.
- * This file serves as the coordinator for all 6 stages once merged.
- * For Stage 2 verification and testing, run the `test_stage2` target.
- */
-int main() {
-    std::cout << "========================================================\n";
-    std::cout << "           PANORAMA IMAGE STITCHING PIPELINE           \n";
-    std::cout << "========================================================\n";
-    std::cout << "Pipeline integration in progress.\n";
-    std::cout << "To test Stage 2 (Harris Corner Detection), execute: ./test_stage2\n";
+int main(int argc, char** argv) {
+    std::cout << "Image Stitching Pipeline - Stage 3 (BRIEF Description V0)" << std::endl;
+    std::string config_path = (argc > 1) ? argv[1] : "configs/stage3.ini";
+    BriefConfig config = load_brief_config(config_path);
+    std::cout << "Loaded config: descriptor_bits=" << config.descriptor_bits
+              << ", patch_radius=" << config.patch_radius
+              << ", pattern_seed=0x" << std::hex << config.pattern_seed << std::dec << std::endl;
     return 0;
 }

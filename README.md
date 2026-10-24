@@ -30,14 +30,32 @@ Mọi phiên bản phải dùng cùng phương pháp, tham số và input để 
 
 ## Trạng thái hiện tại
 
-Repository đang ở giai đoạn khởi tạo và phân chia các stage:
+- **Stage 3 (Keypoint Description - BRIEF-256 V0 CPU)**: Đã hoàn thiện thuật toán baseline tuần tự trên CPU, đạt 100% tính xác định (determinism) và đóng gói nhị phân 256 bit tối ưu cho Stage 4 Matching. Xem chi tiết tại [README_STAGE3.md](README_STAGE3.md).
+- **Hệ thống build CMake**: Sử dụng `CMakeLists.txt` chuẩn C++17, tự động biên dịch thư viện tĩnh `stage3_brief`, test runner `test_stage3` và ứng dụng pipeline `image_stitching_app`.
+- **Cấu trúc dữ liệu & Interface chuẩn**: Sử dụng cấu trúc ảnh flat-buffer (`GrayImage` trong `src/include/image.hpp`) và kiến trúc OOP mở rộng (`Object`, `Input`, `Output`, `Service` trong `src/include/data.hpp`, `service.hpp`).
+- **Bộ kiểm thử & Báo cáo**: Bộ test tự động (`tests/test_stage3.cpp`) gồm 14 test case tổng hợp kiểm thử toàn diện độ đúng thuật toán. Báo cáo thực nghiệm chi tiết tại `documents/report/stage3_brief_report.ipynb`.
+- **Dataset**: Dataset đã được chuẩn bị, kèm metadata, checksum và contact sheet; xem [hướng dẫn dataset](data/README.md).
 
-- Đã có khung thư mục cho sáu stage của pipeline.
-- Đã có một số file thử nghiệm cho preprocessing và keypoint detection ở V0.
-- `src/main.cpp` hiện chưa có nội dung và chưa có executable hoàn chỉnh.
-- Các thư mục CUDA, benchmark và test đang nằm trong kế hoạch nhưng chưa được triển khai đầy đủ.
-- Chưa có `CMakeLists.txt` hoặc thiết lập build hoàn chỉnh cho chương trình stitching.
-- Dataset đã được chuẩn bị, kèm metadata, checksum và contact sheet; xem [hướng dẫn dataset](data/README.md).
+## Hướng dẫn biên dịch và thực thi
+
+### Yêu cầu môi trường
+- Trình biên dịch C++ hỗ trợ C++17 (`g++` hoặc `clang++`).
+- `cmake` (phiên bản $\ge 3.16$).
+
+### Các bước biên dịch và chạy
+```bash
+# 1. Tạo thư mục build và sinh cấu hình
+cmake -B build
+
+# 2. Biên dịch toàn bộ dự án
+cmake --build build
+
+# 3. Thực thi bộ kiểm thử tự động Stage 3 (BRIEF Description)
+./build/test_stage3
+
+# 4. Chạy ứng dụng pipeline
+./build/image_stitching_app configs/stage3.ini
+```
 
 ## Cấu trúc hiện tại
 
