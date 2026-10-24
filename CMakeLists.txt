@@ -147,3 +147,24 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
     )
     target_link_libraries(test_stage5 PRIVATE stage5_homography)
 endif()
+
+# Stage 6: Warping và feather blending trên CPU đơn luồng
+add_library(stage6_warping_blending STATIC
+    src/6-warping-blending/V0-data.cpp
+    src/6-warping-blending/V0-warping.cpp
+    src/6-warping-blending/V0-blending.cpp
+    src/6-warping-blending/V0-warping-blending-controller.cpp
+)
+target_link_libraries(stage6_warping_blending PUBLIC stage5_homography)
+
+# Executable kiểm thử tính đúng đắn và giao diện Stage 6
+add_executable(test_stage6 tests/test_stage6.cpp)
+target_link_libraries(test_stage6 PRIVATE stage6_warping_blending)
+
+# Executable demo nối pipeline Stage 1 đến Stage 6 và xuất panorama
+add_executable(demo_stage6 tests/demo_stage6.cpp)
+target_link_libraries(demo_stage6 PRIVATE stage6_warping_blending)
+
+# Đăng ký bộ kiểm thử Stage 6 với CTest
+enable_testing()
+add_test(NAME stage6 COMMAND test_stage6)
