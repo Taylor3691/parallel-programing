@@ -107,25 +107,34 @@ Stage4Output V0__matching_brute_force(
     std::vector<Match> candidate_matches;
     candidate_matches.reserve(desc_a.size());
 
-    // Bước 2: Duyệt từng descriptor trong ảnh A và tìm kiếm ứng viên tốt nhất trong ảnh B
-    auto search_start = std::chrono::high_resolution_clock::now();
+    // Buffer khoảng cách tái sử dụng cho từng hàng query, tránh cấp phát lại
+    std::vector<int> distances(desc_b.size());
 
+    // Bước 2: Duyệt từng descriptor trong ảnh A và tìm kiếm ứng viên tốt nhất trong ảnh B
     for (std::size_t i = 0; i < desc_a.size(); ++i) {
+        // 2.1. Tính toán khoảng cách Hamming tới toàn bộ ứng viên trong ảnh B
+        // Đo thời gian theo từng hàng vector (batch), loại bỏ 100% overhead gọi Timer trong vòng lặp nhỏ
+        auto h_start = std::chrono::high_resolution_clock::now();
+        for (std::size_t j = 0; j < desc_b.size(); ++j) {
+            distances[j] = V0__matching_hamming_distance(desc_a[i].descriptor, desc_b[j].descriptor);
+        }
+        auto h_end = std::chrono::high_resolution_clock::now();
+        hamming_ms_acc += std::chrono::duration<double, std::milli>(h_end - h_start).count();
+
+        // 2.2. Tìm kiếm láng giềng gần nhất (best) và gần thứ hai (second-best)
+        auto s_start = std::chrono::high_resolution_clock::now();
         std::size_t best_index = 0;
         int best_distance = 999999;
         std::size_t second_best_index = 0;
         int second_best_distance = 999999;
 
         for (std::size_t j = 0; j < desc_b.size(); ++j) {
-            auto h_start = std::chrono::high_resolution_clock::now();
-            int d = V0__matching_hamming_distance(desc_a[i].descriptor, desc_b[j].descriptor);
-            auto h_end = std::chrono::high_resolution_clock::now();
-            hamming_ms_acc += std::chrono::duration<double, std::milli>(h_end - h_start).count();
-
             V0__matching_update_best_candidates(
-                j, d, best_index, best_distance, second_best_index, second_best_distance
+                j, distances[j], best_index, best_distance, second_best_index, second_best_distance
             );
         }
+        auto s_end = std::chrono::high_resolution_clock::now();
+        search_ms_acc += std::chrono::duration<double, std::milli>(s_end - s_start).count();
 
         // Bước 3: Lọc kết quả theo các tiêu chí (Threshold, Ratio Test, Cross Check)
         auto f_start = std::chrono::high_resolution_clock::now();
@@ -172,11 +181,6 @@ Stage4Output V0__matching_brute_force(
         auto f_end = std::chrono::high_resolution_clock::now();
         filtering_ms_acc += std::chrono::duration<double, std::milli>(f_end - f_start).count();
     }
-
-    auto search_end = std::chrono::high_resolution_clock::now();
-    double search_elapsed = std::chrono::duration<double, std::milli>(search_end - search_start).count();
-    // search_ms tính thời gian tìm kiếm thuần (loại trừ thời gian tính hamming và filtering lồng bên trong)
-    search_ms_acc = std::max(0.0, search_elapsed - hamming_ms_acc - filtering_ms_acc);
 
     // Bước 4: Sắp xếp theo khoảng cách nếu cấu hình yêu cầu
     if (config.sort_by_distance && !candidate_matches.empty()) {
