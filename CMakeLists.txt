@@ -35,6 +35,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3-description
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching
 )
 
 # Thư viện core xử lý ảnh dùng chung
@@ -104,4 +105,28 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage3.cpp")
         tests/test_stage3.cpp
     )
     target_link_libraries(test_stage3 PRIVATE stage3_description)
+endif()
+
+# Stage 4: Feature Matching (Brute-Force Hamming V0)
+add_library(stage4_matching STATIC
+    src/4-matching/V0-data.cpp
+    src/4-matching/V0-hamming-distance.cpp
+    src/4-matching/V0-bruteforce.cpp
+    src/4-matching/V0-matching-controller.cpp
+)
+target_link_libraries(stage4_matching PUBLIC stage3_description)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage4.cpp")
+    add_executable(test_stage4
+        tests/test_stage4.cpp
+    )
+    target_link_libraries(test_stage4 PRIVATE stage4_matching)
+endif()
+
+# Executable demo Stage 4 (Matching)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage4.cpp")
+    add_executable(demo_stage4
+        tests/demo_stage4.cpp
+    )
+    target_link_libraries(demo_stage4 PRIVATE stage4_matching)
 endif()

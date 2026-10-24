@@ -1,9 +1,12 @@
-#include "../include/V0-mactching.hpp"
+#include "V0-mactching.hpp"
 
-// Mô tả: Tính khoảng cách Hamming giữa hai descriptor BRIEF.
-// Input: Hai descriptor 256 bit.
-// Output: Số bit khác nhau trong khoảng từ 0 đến 256.
 int V0__matching_hamming_distance(
-	const BriefDescriptor& descriptor_a,
-	const BriefDescriptor& descriptor_b
-);
+    const BriefDescriptor& descriptor_a,
+    const BriefDescriptor& descriptor_b
+) {
+    int distance = 0;
+    for (std::size_t i = 0; i < BriefDescriptor::kWordCount; ++i) {
+        distance += __builtin_popcount(descriptor_a.words[i] ^ descriptor_b.words[i]);
+    }
+    return distance;
+}
