@@ -1,5 +1,4 @@
 #include "V0-homography.hpp"
-#include "V0-homography-config.hpp"
 
 #include <algorithm>
 #include <cassert>
