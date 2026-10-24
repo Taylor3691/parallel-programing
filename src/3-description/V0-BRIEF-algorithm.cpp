@@ -1,5 +1,4 @@
 #include "V0-BRIEF.hpp"
-#include "timer.hpp"
 
 #include <algorithm>
 #include <chrono>

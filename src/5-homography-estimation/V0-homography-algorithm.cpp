@@ -1,5 +1,4 @@
 #include "V0-homography.hpp"
-#include "timer.hpp"
 
 #include <algorithm>
 #include <cmath>
