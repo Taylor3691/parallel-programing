@@ -10,6 +10,57 @@
 // Stage5Input implementation
 // =========================================================================
 
+Stage5Input::Stage5Input() = default;
+
+Stage5Input::Stage5Input(
+    const std::vector<PointCorrespondence>& corrs,
+    const std::string& id_a,
+    const std::string& id_b,
+    int w_a, int h_a,
+    int w_b, int h_b
+) : correspondences(corrs),
+    image_id_a(id_a),
+    image_id_b(id_b),
+    width_a(w_a),
+    height_a(h_a),
+    width_b(w_b),
+    height_b(h_b) {
+}
+
+Stage5Input::Stage5Input(const Stage4Input& stage4Input, const Stage4Output& stage4Output)
+    : image_id_a(stage4Input.image_id_a),
+      image_id_b(stage4Input.image_id_b) {
+    correspondences.reserve(stage4Output.matches.size());
+    for (const auto& m : stage4Output.matches) {
+        if (m.index_a < stage4Input.descriptors_a.size() &&
+            m.index_b < stage4Input.descriptors_b.size()) {
+            PointCorrespondence corr;
+            corr.pt_a = Point2D(stage4Input.descriptors_a[m.index_a].keypoint);
+            corr.pt_b = Point2D(stage4Input.descriptors_b[m.index_b].keypoint);
+            correspondences.push_back(corr);
+        }
+    }
+}
+
+Stage5Input::Stage5Input(
+    const std::vector<Match>& matches,
+    const std::vector<DescribedKeypoint>& desc_a,
+    const std::vector<DescribedKeypoint>& desc_b,
+    const std::string& id_a,
+    const std::string& id_b
+) : image_id_a(id_a),
+    image_id_b(id_b) {
+    correspondences.reserve(matches.size());
+    for (const auto& m : matches) {
+        if (m.index_a < desc_a.size() && m.index_b < desc_b.size()) {
+            PointCorrespondence corr;
+            corr.pt_a = Point2D(desc_a[m.index_a].keypoint);
+            corr.pt_b = Point2D(desc_b[m.index_b].keypoint);
+            correspondences.push_back(corr);
+        }
+    }
+}
+
 std::string Stage5Input::printInfo() const {
     std::ostringstream oss;
     oss << "[Stage5Input] matches: " << correspondences.size()
@@ -150,13 +201,63 @@ Output* V0HomographyController::execute(const Input* input) const {
         throw std::invalid_argument("[V0HomographyController] Input object is not of type Stage5Input");
     }
 
-    validateConfig();
-    validateInput(*stage5_input);
-
-    Stage5Output result = V0__homography_RANSAC(*stage5_input, config_);
-    execution_time_ms_ = result.timing.total_ms;
-
+    auto* nonConstThis = const_cast<V0HomographyController*>(this);
+    Stage5Output result = nonConstThis->V0_estimate_homography(*stage5_input, config_);
     return new Stage5Output(result);
+}
+
+Stage5Output V0HomographyController::V0_estimate_homography(const Stage5Input& input) {
+    return V0_estimate_homography(input, config_);
+}
+
+Stage5Output V0HomographyController::V0_estimate_homography(const Stage5Input& input, const HomographyConfig& config) {
+    validateConfig();
+    validateInput(input);
+
+    Stage5Output result = V0__homography_RANSAC(input, config);
+
+    timing_.sampling_ms += result.timing.sampling_ms;
+    timing_.dlt_solve_ms += result.timing.dlt_solve_ms;
+    timing_.evaluation_ms += result.timing.evaluation_ms;
+    timing_.total_ms += result.timing.total_ms;
+
+    execution_time_ms_ = result.timing.total_ms;
+    return result;
+}
+
+Stage5Output V0HomographyController::V0_estimate_homography(const Stage4Input& stage4Input, const Stage4Output& stage4Output) {
+    Stage5Input s5Input(stage4Input, stage4Output);
+    return V0_estimate_homography(s5Input, config_);
+}
+
+Stage5Output V0HomographyController::V0_estimate_homography(const Stage4Input& stage4Input, const Stage4Output& stage4Output, const HomographyConfig& config) {
+    Stage5Input s5Input(stage4Input, stage4Output);
+    return V0_estimate_homography(s5Input, config);
+}
+
+const Stage5Timing& V0HomographyController::getTiming() const {
+    return timing_;
+}
+
+double V0HomographyController::getTotalTime() const {
+    return timing_.total_ms;
+}
+
+double V0HomographyController::getSamplingTime() const {
+    return timing_.sampling_ms;
+}
+
+double V0HomographyController::getDltSolveTime() const {
+    return timing_.dlt_solve_ms;
+}
+
+double V0HomographyController::getEvaluationTime() const {
+    return timing_.evaluation_ms;
+}
+
+void V0HomographyController::resetTiming() {
+    timing_ = Stage5Timing{};
+    execution_time_ms_ = 0.0;
 }
 
 std::string V0HomographyController::getName() const {

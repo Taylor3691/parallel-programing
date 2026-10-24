@@ -36,6 +36,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3-description
     ${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/5-homography-estimation
 )
 
 # Thư viện core xử lý ảnh dùng chung
@@ -129,4 +130,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage4.cpp")
         tests/demo_stage4.cpp
     )
     target_link_libraries(demo_stage4 PRIVATE stage4_matching)
+endif()
+
+# Stage 5: Homography Estimation (RANSAC V0)
+add_library(stage5_homography STATIC
+    src/5-homography-estimation/V0-homography-algorithm.cpp
+    src/5-homography-estimation/V0-homography-config.cpp
+    src/5-homography-estimation/V0-homography-controller.cpp
+)
+target_link_libraries(stage5_homography PUBLIC stage4_matching)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
+    add_executable(test_stage5
+        tests/test_stage5.cpp
+    )
+    target_link_libraries(test_stage5 PRIVATE stage5_homography)
 endif()

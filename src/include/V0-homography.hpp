@@ -2,9 +2,10 @@
 
 #include "data.hpp"
 #include "service.hpp"
-#include "stage2_types.hpp"
+#include "V0-mactching.hpp"
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,10 @@
 struct Point2D {
     float x = 0.0f;
     float y = 0.0f;
+
+    Point2D() = default;
+    Point2D(float xCoord, float yCoord) : x(xCoord), y(yCoord) {}
+    Point2D(const Keypoint& kp) : x(kp.x), y(kp.y) {}
 };
 
 /**
@@ -26,6 +31,9 @@ struct Point2D {
 struct PointCorrespondence {
     Point2D pt_a; // Target point in Image A
     Point2D pt_b; // Source point in Image B
+
+    PointCorrespondence() = default;
+    PointCorrespondence(const Point2D& a, const Point2D& b) : pt_a(a), pt_b(b) {}
 };
 
 /**
@@ -36,6 +44,20 @@ struct HomographyConfig {
     double inlier_threshold = 3.0;   // Inlier reprojection error threshold in pixels
     uint32_t seed = 42;              // Deterministic seed for sample generation
 };
+
+// =========================================================================
+// Homography Configuration I/O (load / save)
+// =========================================================================
+
+/**
+ * @brief Load Homography stage configuration from an INI file.
+ */
+HomographyConfig load_homography_config(const std::string& path);
+
+/**
+ * @brief Save Homography stage configuration to an INI file.
+ */
+bool save_homography_config(const std::string& path, const HomographyConfig& config);
 
 /**
  * @brief 3x3 Projective Homography Matrix representation (double precision).
@@ -108,6 +130,8 @@ struct HomographyMatrix {
 
 /**
  * @brief Input payload for Stage 5 Homography Estimation.
+ * Chứa danh sách các cặp tọa độ tương ứng (PointCorrespondence).
+ * Tương thích linh hoạt với cả dữ liệu thủ công lẫn kết quả matching từ Stage 4.
  */
 class Stage5Input : public Input {
 public:
@@ -119,10 +143,37 @@ public:
     int width_b = 0;
     int height_b = 0;
 
+public:
+    Stage5Input();
+    Stage5Input(
+        const std::vector<PointCorrespondence>& corrs,
+        const std::string& id_a = "",
+        const std::string& id_b = "",
+        int w_a = 0, int h_a = 0,
+        int w_b = 0, int h_b = 0
+    );
+
+    // Constructor tích hợp nhận trực tiếp Stage4Input và Stage4Output từ Stage 4
+    Stage5Input(const Stage4Input& stage4Input, const Stage4Output& stage4Output);
+
+    // Constructor tích hợp từ danh sách Match và DescribedKeypoint của Stage 4
+    Stage5Input(
+        const std::vector<Match>& matches,
+        const std::vector<DescribedKeypoint>& desc_a,
+        const std::vector<DescribedKeypoint>& desc_b,
+        const std::string& id_a = "",
+        const std::string& id_b = ""
+    );
+
+    ~Stage5Input() override = default;
+
     std::string getType() const override { return "Stage5Input"; }
     std::string printInfo() const override;
     Object* clone() const override;
     void clear() override;
+
+    bool empty() const { return correspondences.empty(); }
+    std::size_t size() const { return correspondences.size(); }
 };
 
 /**
@@ -148,6 +199,10 @@ public:
     double avg_inlier_error = 0.0;
     int iterations_used = 0;
     Stage5Timing timing;
+
+public:
+    Stage5Output() = default;
+    ~Stage5Output() override = default;
 
     std::string getType() const override { return "Stage5Output"; }
     std::string printInfo() const override;
@@ -218,6 +273,15 @@ Stage5Output V0__homography_RANSAC(
     const HomographyConfig& config
 );
 
+/**
+ * @brief Overload tương thích nhận trực tiếp Stage4Input và Stage4Output từ Stage 4.
+ */
+Stage5Output V0__homography_RANSAC(
+    const Stage4Input& stage4Input,
+    const Stage4Output& stage4Output,
+    const HomographyConfig& config
+);
+
 // =========================================================================
 // Stage 5 Service Controller
 // =========================================================================
@@ -228,16 +292,34 @@ Stage5Output V0__homography_RANSAC(
 class V0HomographyController : public Service {
 public:
     explicit V0HomographyController(HomographyConfig config = {});
+    ~V0HomographyController() override = default;
 
     Output* execute(const Input* input) const override;
     std::string getName() const override;
     double getExecutionTime() const override;
 
+    // Các hàm thực thi Stage 5 nhận Stage5Input
+    Stage5Output V0_estimate_homography(const Stage5Input& input);
+    Stage5Output V0_estimate_homography(const Stage5Input& input, const HomographyConfig& config);
+
+    // Các hàm thực thi Stage 5 nhận trực tiếp kết quả Stage 4
+    Stage5Output V0_estimate_homography(const Stage4Input& stage4Input, const Stage4Output& stage4Output);
+    Stage5Output V0_estimate_homography(const Stage4Input& stage4Input, const Stage4Output& stage4Output, const HomographyConfig& config);
+
     const HomographyConfig& getConfig() const { return config_; }
     void setConfig(const HomographyConfig& config) { config_ = config; }
 
+    // Quản lý đo đạc thời gian chi tiết
+    const Stage5Timing& getTiming() const;
+    double getTotalTime() const;
+    double getSamplingTime() const;
+    double getDltSolveTime() const;
+    double getEvaluationTime() const;
+    void resetTiming();
+
 private:
     HomographyConfig config_;
+    mutable Stage5Timing timing_;
     mutable double execution_time_ms_ = 0.0;
 
     void validateConfig() const;

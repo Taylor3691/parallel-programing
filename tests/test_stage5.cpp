@@ -1,6 +1,7 @@
 #include "V0-homography.hpp"
 #include "V0-homography-config.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <filesystem>
@@ -486,6 +487,124 @@ bool test_generate_worked_example() {
 }
 
 // -----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// Test 14: Direct Interoperability with Stage 4 Output
+// -----------------------------------------------------------------------------
+bool test_stage4_to_stage5_integration() {
+    // 1. Setup known homography
+    HomographyMatrix H_gt;
+    H_gt.data = {
+        1.05, -0.02, 25.0,
+        0.03,  1.02, -15.0,
+        0.0001, -0.00005, 1.0
+    };
+
+    Stage4Input s4_in;
+    s4_in.image_id_a = "campus_01";
+    s4_in.image_id_b = "campus_02";
+
+
+    const int num_true_matches = 40;
+    const int num_outlier_matches = 20;
+
+    // Populate keypoints
+    for (int i = 0; i < num_true_matches; ++i) {
+        float bx = 80.0f + (i % 8) * 75.0f;
+        float by = 60.0f + (i / 8) * 85.0f;
+        Point2D pb{ bx, by };
+        Point2D pa = H_gt.project(pb);
+
+        DescribedKeypoint kp_a;
+        kp_a.keypoint.x = static_cast<int>(std::round(pa.x));
+        kp_a.keypoint.y = static_cast<int>(std::round(pa.y));
+
+        DescribedKeypoint kp_b;
+        kp_b.keypoint.x = static_cast<int>(std::round(pb.x));
+        kp_b.keypoint.y = static_cast<int>(std::round(pb.y));
+
+        s4_in.descriptors_a.push_back(kp_a);
+        s4_in.descriptors_b.push_back(kp_b);
+    }
+
+    // Outlier points
+    for (int i = 0; i < num_outlier_matches; ++i) {
+        DescribedKeypoint kp_a;
+        kp_a.keypoint.x = 200 + i * 15;
+        kp_a.keypoint.y = 100 + i * 12;
+
+        DescribedKeypoint kp_b;
+        kp_b.keypoint.x = 700 - i * 10;
+        kp_b.keypoint.y = 500 - i * 8;
+
+        s4_in.descriptors_a.push_back(kp_a);
+        s4_in.descriptors_b.push_back(kp_b);
+    }
+
+    // 2. Setup Stage 4 Output matches
+    Stage4Output s4_out;
+    for (int i = 0; i < num_true_matches; ++i) {
+        Match m;
+        m.index_a = i;
+        m.index_b = i;
+        m.distance = 15;
+        m.ratio = 0.5f;
+        s4_out.matches.push_back(m);
+    }
+    for (int i = 0; i < num_outlier_matches; ++i) {
+        Match m;
+        m.index_a = num_true_matches + i;
+        m.index_b = num_true_matches + i;
+        m.distance = 55;
+        m.ratio = 0.85f;
+        s4_out.matches.push_back(m);
+    }
+
+    // 3. Test Converting Constructor
+    Stage5Input s5_in(s4_in, s4_out);
+    TEST_ASSERT(s5_in.size() == 60, "Stage5Input size must match total Stage 4 matches");
+    TEST_ASSERT(s5_in.image_id_a == "campus_01", "Image ID A mismatch");
+    TEST_ASSERT(s5_in.image_id_b == "campus_02", "Image ID B mismatch");
+
+
+    // 4. Test Controller execution with (Stage4Input, Stage4Output)
+    V0HomographyController controller;
+    HomographyConfig cfg;
+    cfg.max_iterations = 1000;
+    cfg.inlier_threshold = 3.0;
+    cfg.seed = 12345;
+    controller.setConfig(cfg);
+
+    Stage5Output s5_out = controller.V0_estimate_homography(s4_in, s4_out);
+
+    TEST_ASSERT(s5_out.total_matches == 60, "Total matches mismatch");
+    TEST_ASSERT(s5_out.inlier_count >= num_true_matches, "Must find all true matches as inliers");
+    TEST_ASSERT(s5_out.avg_inlier_error < 2.0, "Average inlier error must be small");
+
+    // Verify reprojection error on inliers rather than raw coefficients sensitive to discretization
+    for (int idx : s5_out.inlier_indices) {
+        if (idx < num_true_matches) {
+            double err = V0__homography_compute_error(s5_out.homography, s5_in.correspondences[idx]);
+            TEST_ASSERT(err < cfg.inlier_threshold, "Inlier reprojection error must be below threshold");
+        }
+    }
+
+    // Check timing breakdown
+    TEST_ASSERT(controller.getTotalTime() > 0.0, "Total time must be recorded");
+    TEST_ASSERT(controller.getSamplingTime() >= 0.0, "Sampling time non-negative");
+    TEST_ASSERT(controller.getDltSolveTime() >= 0.0, "DLT time non-negative");
+    TEST_ASSERT(controller.getEvaluationTime() >= 0.0, "Evaluation time non-negative");
+
+    // 5. Test procedural overload directly accepting Stage 4 inputs
+    Stage5Output s5_out_proc = V0__homography_RANSAC(s4_in, s4_out, cfg);
+    TEST_ASSERT(s5_out_proc.inlier_count == s5_out.inlier_count, "Procedural and Controller inlier counts must match");
+
+    // 6. Test resetTiming
+    controller.resetTiming();
+    TEST_ASSERT(controller.getTotalTime() == 0.0, "Timing must be reset to zero");
+
+    return true;
+}
+
 // Main Test Suite Runner
 // -----------------------------------------------------------------------------
 int main() {
@@ -506,6 +625,7 @@ int main() {
     RUN_TEST(test_config_io);
     RUN_TEST(test_output_serialization);
     RUN_TEST(test_generate_worked_example);
+    RUN_TEST(test_stage4_to_stage5_integration);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;

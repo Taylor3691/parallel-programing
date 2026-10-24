@@ -229,52 +229,54 @@ Stage5Output V0__homography_RANSAC(
     int best_inlier_count = 0;
     double best_avg_error = 1e9;
 
-    output.timing.total_ms = Profiling::measureMs([&]() {
-        for (int iter = 0; iter < config.max_iterations; ++iter) {
-            // Step 2: Sampling 4 random points
-            std::array<int, 4> sample_indices{};
-            output.timing.sampling_ms += Profiling::measureMs([&]() {
-                sample_indices = V0__homography_sample_4_points(total_points, rng_state);
-            });
+    auto total_start = std::chrono::high_resolution_clock::now();
 
-            // Step 3: Degeneracy check
-            if (V0__homography_check_subset_collinear(correspondences, sample_indices)) {
-                continue;
-            }
+    for (int iter = 0; iter < config.max_iterations; ++iter) {
+        // Step 2: Sampling 4 random points
+        auto s_start = std::chrono::high_resolution_clock::now();
+        std::array<int, 4> sample_indices = V0__homography_sample_4_points(total_points, rng_state);
+        auto s_end = std::chrono::high_resolution_clock::now();
+        output.timing.sampling_ms += std::chrono::duration<double, std::milli>(s_end - s_start).count();
 
-            // Step 4: 4-Point DLT Solve
-            HomographyMatrix H_candidate;
-            bool solve_ok = false;
-            output.timing.dlt_solve_ms += Profiling::measureMs([&]() {
-                solve_ok = V0__homography_solve_4pt_dlt(correspondences, sample_indices, H_candidate);
-            });
-
-            if (!solve_ok) {
-                continue;
-            }
-
-            // Step 5 & 6: Evaluate consensus and count inliers
-            std::vector<int> current_inliers;
-            double current_avg_error = 0.0;
-            int current_inlier_count = 0;
-
-            output.timing.evaluation_ms += Profiling::measureMs([&]() {
-                current_inlier_count = V0__homography_count_inliers(
-                    H_candidate, correspondences, config.inlier_threshold,
-                    current_inliers, current_avg_error
-                );
-            });
-
-            // Update best consensus hypothesis
-            if (current_inlier_count > best_inlier_count ||
-                (current_inlier_count == best_inlier_count && current_avg_error < best_avg_error)) {
-                best_inlier_count = current_inlier_count;
-                best_avg_error = current_avg_error;
-                best_H = H_candidate;
-                best_inliers = std::move(current_inliers);
-            }
+        // Step 3: Degeneracy check
+        if (V0__homography_check_subset_collinear(correspondences, sample_indices)) {
+            continue;
         }
-    });
+
+        // Step 4: 4-Point DLT Solve
+        HomographyMatrix H_candidate;
+        auto dlt_start = std::chrono::high_resolution_clock::now();
+        bool solve_ok = V0__homography_solve_4pt_dlt(correspondences, sample_indices, H_candidate);
+        auto dlt_end = std::chrono::high_resolution_clock::now();
+        output.timing.dlt_solve_ms += std::chrono::duration<double, std::milli>(dlt_end - dlt_start).count();
+
+        if (!solve_ok) {
+            continue;
+        }
+
+        // Step 5 & 6: Evaluate consensus and count inliers
+        std::vector<int> current_inliers;
+        double current_avg_error = 0.0;
+        auto eval_start = std::chrono::high_resolution_clock::now();
+        int current_inlier_count = V0__homography_count_inliers(
+            H_candidate, correspondences, config.inlier_threshold,
+            current_inliers, current_avg_error
+        );
+        auto eval_end = std::chrono::high_resolution_clock::now();
+        output.timing.evaluation_ms += std::chrono::duration<double, std::milli>(eval_end - eval_start).count();
+
+        // Update best consensus hypothesis
+        if (current_inlier_count > best_inlier_count ||
+            (current_inlier_count == best_inlier_count && current_avg_error < best_avg_error)) {
+            best_inlier_count = current_inlier_count;
+            best_avg_error = current_avg_error;
+            best_H = H_candidate;
+            best_inliers = std::move(current_inliers);
+        }
+    }
+
+    auto total_end = std::chrono::high_resolution_clock::now();
+    output.timing.total_ms = std::chrono::duration<double, std::milli>(total_end - total_start).count();
 
     output.homography = best_H;
     output.inlier_indices = std::move(best_inliers);
@@ -284,4 +286,13 @@ Stage5Output V0__homography_RANSAC(
     output.iterations_used = config.max_iterations;
 
     return output;
+}
+
+Stage5Output V0__homography_RANSAC(
+    const Stage4Input& stage4Input,
+    const Stage4Output& stage4Output,
+    const HomographyConfig& config
+) {
+    Stage5Input input(stage4Input, stage4Output);
+    return V0__homography_RANSAC(input, config);
 }
