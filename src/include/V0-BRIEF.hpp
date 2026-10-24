@@ -6,6 +6,7 @@
 #include "V0-FAST.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -143,10 +144,29 @@ struct DescribedKeypoint {
  * @brief Step-by-step execution timing breakdown for Stage 3 (in milliseconds).
  */
 struct Stage3Timing {
-    double pattern_ms = 0.0;
-    double border_check_ms = 0.0;
-    double descriptor_ms = 0.0;
-    double total_ms = 0.0;
+    // -------------------------------------------------------------
+    // Thời gian từng bước cụ thể của thuật toán BRIEF (ms)
+    // -------------------------------------------------------------
+    double pattern_ms = 0.0;             ///< Bước 1: Sinh bộ mẫu kiểm thử nhị phân (Sampling Pairs)
+    double border_check_ms = 0.0;        ///< Bước 2: Biến đổi mẫu và kiểm tra biên ảnh
+    double descriptor_ms = 0.0;          ///< Bước 3: So sánh điểm ảnh và đóng gói descriptor 256-bit
+
+    // -------------------------------------------------------------
+    // Thời gian tổng của riêng thuật toán BRIEF (ms)
+    // -------------------------------------------------------------
+    double brief_algorithm_time_ms = 0.0; ///< Tổng thời gian thực thi thuật toán BRIEF (Bước 1 + 2 + 3)
+
+    // -------------------------------------------------------------
+    // Thời gian xử lý toàn bộ Stage 3 (ms)
+    // -------------------------------------------------------------
+    double stage_total_time_ms = 0.0;    ///< Tổng thời gian xử lý toàn bộ Stage 3 (validate + convert + thuật toán + đóng gói)
+    double total_ms = 0.0;               ///< Giữ nguyên làm alias tương thích cho stage_total_time_ms
+
+    // -------------------------------------------------------------
+    // Thống kê thời gian xử lý một ảnh (ms)
+    // -------------------------------------------------------------
+    double min_image_time_ms = 0.0;      ///< Thời gian xử lý 1 ảnh nhanh nhất
+    double max_image_time_ms = 0.0;      ///< Thời gian xử lý 1 ảnh chậm nhất
 };
 
 /**
@@ -289,12 +309,25 @@ public:
     Stage3Output V0_description_BRIEF(const Stage2Output& stage2Output);
     Stage3Output V0_description_BRIEF(const Stage2Output& stage2Output, const BriefConfig& config);
 
+    // Các hàm getter và quản lý thời gian chi tiết
+    const Stage3Timing& getTiming() const;
+    double getStageTotalTime() const;         ///< Thời gian xử lý toàn bộ Stage 3
+    double getAlgorithmTime() const;          ///< Thời gian chạy toàn bộ thuật toán BRIEF
+    double getPatternTime() const;            ///< Thời gian bước 1: Sinh bộ mẫu kiểm thử
+    double getBorderCheckTime() const;        ///< Thời gian bước 2: Biến đổi tọa độ & kiểm tra biên
+    double getDescriptorTime() const;         ///< Thời gian bước 3: So sánh & đóng gói descriptor
+    double getMinImageTime() const;           ///< Thời gian nhanh nhất xử lý một ảnh
+    double getMaxImageTime() const;           ///< Thời gian chậm nhất xử lý một ảnh
+    void resetTiming();
+
     const BriefConfig& getConfig() const { return config_; }
     void setConfig(const BriefConfig& config) { config_ = config; }
 
 private:
     BriefConfig config_;
     mutable double execution_time_ms_ = 0.0;
+    mutable Stage3Timing timing_;
+    mutable std::size_t processed_images_count_ = 0;
 
     void validateConfig() const;
     void validateInput(const Stage3Input& input) const;

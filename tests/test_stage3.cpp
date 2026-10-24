@@ -511,6 +511,64 @@ bool test_stage2_stage3_interoperability() {
     return true;
 }
 
+// -----------------------------------------------------------------------------
+// Test 16: Detailed Timing Breakdown and Min/Max Image Tracking
+// -----------------------------------------------------------------------------
+bool test_stage3_timing_breakdown() {
+    V0BriefController controller;
+    controller.resetTiming();
+
+    TEST_ASSERT(controller.getStageTotalTime() == 0.0, "Initial stage total time must be 0");
+    TEST_ASSERT(controller.getAlgorithmTime() == 0.0, "Initial algorithm time must be 0");
+    TEST_ASSERT(controller.getPatternTime() == 0.0, "Initial pattern time must be 0");
+    TEST_ASSERT(controller.getBorderCheckTime() == 0.0, "Initial border check time must be 0");
+    TEST_ASSERT(controller.getDescriptorTime() == 0.0, "Initial descriptor time must be 0");
+    TEST_ASSERT(controller.getMinImageTime() == 0.0, "Initial min image time must be 0");
+    TEST_ASSERT(controller.getMaxImageTime() == 0.0, "Initial max image time must be 0");
+
+    // Run Image 1
+    GrayImage img1(80, 80, 100);
+    std::vector<Keypoint> kps1;
+    for (int i = 0; i < 5; ++i) {
+        kps1.emplace_back(20.0f + i * 8.0f, 20.0f + i * 8.0f, 10.0f, 1.0f, 0.0f, "img1");
+    }
+    Stage3Input input1(img1, kps1, "img1");
+    Stage3Output out1 = controller.V0_description_BRIEF(input1);
+
+    TEST_ASSERT(out1.descriptors.size() == 5, "Descriptors size mismatch");
+    TEST_ASSERT(controller.getPatternTime() >= 0.0, "Pattern time must be non-negative");
+    TEST_ASSERT(controller.getBorderCheckTime() >= 0.0, "Border check time must be non-negative");
+    TEST_ASSERT(controller.getDescriptorTime() >= 0.0, "Descriptor time must be non-negative");
+    TEST_ASSERT(controller.getAlgorithmTime() >= 0.0, "Algorithm time must be non-negative");
+    TEST_ASSERT(controller.getStageTotalTime() >= 0.0, "Stage total time must be non-negative");
+    TEST_ASSERT(controller.getMinImageTime() > 0.0, "Min image time must be > 0 after image 1");
+    TEST_ASSERT(controller.getMaxImageTime() > 0.0, "Max image time must be > 0 after image 1");
+    TEST_ASSERT(controller.getMinImageTime() == controller.getMaxImageTime(), "Min and Max must match for 1 image");
+
+    double timeImg1 = controller.getStageTotalTime();
+
+    // Run Image 2
+    GrayImage img2(120, 120, 120);
+    std::vector<Keypoint> kps2;
+    for (int i = 0; i < 20; ++i) {
+        kps2.emplace_back(20.0f + (i % 5) * 15.0f, 20.0f + (i / 5) * 15.0f, 10.0f, 1.0f, 0.0f, "img2");
+    }
+    Stage3Input input2(img2, kps2, "img2");
+    Stage3Output out2 = controller.V0_description_BRIEF(input2);
+
+    TEST_ASSERT(controller.getMinImageTime() <= controller.getMaxImageTime(), "Min must be <= Max after multiple images");
+    TEST_ASSERT(controller.getStageTotalTime() >= timeImg1, "Stage total time must accumulate across runs");
+
+    // Test resetTiming
+    controller.resetTiming();
+    TEST_ASSERT(controller.getStageTotalTime() == 0.0, "Stage total time must be reset to 0");
+    TEST_ASSERT(controller.getAlgorithmTime() == 0.0, "Algorithm time must be reset to 0");
+    TEST_ASSERT(controller.getMinImageTime() == 0.0, "Min image time must be reset to 0");
+    TEST_ASSERT(controller.getMaxImageTime() == 0.0, "Max image time must be reset to 0");
+
+    return true;
+}
+
 int main() {
     std::cout << "======================================================" << std::endl;
     std::cout << "       Running Stage 3 (BRIEF V0) Unit Test Suite     " << std::endl;
@@ -531,6 +589,7 @@ int main() {
     RUN_TEST(test_output_export);
     RUN_TEST(test_generate_worked_example);
     RUN_TEST(test_stage2_stage3_interoperability);
+    RUN_TEST(test_stage3_timing_breakdown);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;

@@ -173,26 +173,19 @@ Output* V0BriefController::execute(const Input* input) const {
         throw std::invalid_argument("[V0BriefController] Null input pointer provided");
     }
 
+    auto* nonConstThis = const_cast<V0BriefController*>(this);
+
     // Trường hợp 1: Input trực tiếp là Stage3Input
     const auto* stage3_input = dynamic_cast<const Stage3Input*>(input);
     if (stage3_input) {
-        validateConfig();
-        validateInput(*stage3_input);
-
-        Stage3Output result = V0__description_BRIEF(*stage3_input, config_);
-        execution_time_ms_ = result.timing.total_ms;
+        Stage3Output result = nonConstThis->V0_description_BRIEF(*stage3_input, config_);
         return new Stage3Output(result);
     }
 
     // Trường hợp 2: Input truyền từ Stage 2 (Stage2Output)
     const auto* stage2_output = dynamic_cast<const Stage2Output*>(input);
     if (stage2_output) {
-        Stage3Input convertedInput(*stage2_output);
-        validateConfig();
-        validateInput(convertedInput);
-
-        Stage3Output result = V0__description_BRIEF(convertedInput, config_);
-        execution_time_ms_ = result.timing.total_ms;
+        Stage3Output result = nonConstThis->V0_description_BRIEF(*stage2_output, config_);
         return new Stage3Output(result);
     }
 
@@ -204,10 +197,41 @@ Stage3Output V0BriefController::V0_description_BRIEF(const Stage3Input& input) {
 }
 
 Stage3Output V0BriefController::V0_description_BRIEF(const Stage3Input& input, const BriefConfig& config) {
+    auto stageStart = std::chrono::high_resolution_clock::now();
+
     validateConfig();
     validateInput(input);
+
     Stage3Output result = V0__description_BRIEF(input, config);
-    execution_time_ms_ = result.timing.total_ms;
+
+    auto stageEnd = std::chrono::high_resolution_clock::now();
+    double stage_ms = std::chrono::duration<double, std::milli>(stageEnd - stageStart).count();
+
+    // Điền và đồng bộ thời gian vào kết quả
+    result.timing.stage_total_time_ms = stage_ms;
+    result.timing.total_ms = stage_ms;
+
+    // Cập nhật thống kê min / max thời gian xử lý một ảnh
+    if (processed_images_count_ == 0 || stage_ms < timing_.min_image_time_ms) {
+        timing_.min_image_time_ms = stage_ms;
+    }
+    if (stage_ms > timing_.max_image_time_ms) {
+        timing_.max_image_time_ms = stage_ms;
+    }
+    processed_images_count_++;
+
+    result.timing.min_image_time_ms = timing_.min_image_time_ms;
+    result.timing.max_image_time_ms = timing_.max_image_time_ms;
+
+    // Cộng dồn thời gian vào controller (như Stage 2)
+    timing_.pattern_ms += result.timing.pattern_ms;
+    timing_.border_check_ms += result.timing.border_check_ms;
+    timing_.descriptor_ms += result.timing.descriptor_ms;
+    timing_.brief_algorithm_time_ms += result.timing.brief_algorithm_time_ms;
+    timing_.stage_total_time_ms += stage_ms;
+    timing_.total_ms = timing_.stage_total_time_ms;
+
+    execution_time_ms_ = stage_ms;
     return result;
 }
 
@@ -219,6 +243,44 @@ Stage3Output V0BriefController::V0_description_BRIEF(const Stage2Output& stage2O
 Stage3Output V0BriefController::V0_description_BRIEF(const Stage2Output& stage2Output, const BriefConfig& config) {
     Stage3Input s3Input(stage2Output);
     return V0_description_BRIEF(s3Input, config);
+}
+
+const Stage3Timing& V0BriefController::getTiming() const {
+    return timing_;
+}
+
+double V0BriefController::getStageTotalTime() const {
+    return timing_.stage_total_time_ms;
+}
+
+double V0BriefController::getAlgorithmTime() const {
+    return timing_.brief_algorithm_time_ms;
+}
+
+double V0BriefController::getPatternTime() const {
+    return timing_.pattern_ms;
+}
+
+double V0BriefController::getBorderCheckTime() const {
+    return timing_.border_check_ms;
+}
+
+double V0BriefController::getDescriptorTime() const {
+    return timing_.descriptor_ms;
+}
+
+double V0BriefController::getMinImageTime() const {
+    return timing_.min_image_time_ms;
+}
+
+double V0BriefController::getMaxImageTime() const {
+    return timing_.max_image_time_ms;
+}
+
+void V0BriefController::resetTiming() {
+    timing_ = Stage3Timing{};
+    processed_images_count_ = 0;
+    execution_time_ms_ = 0.0;
 }
 
 std::string V0BriefController::getName() const {
