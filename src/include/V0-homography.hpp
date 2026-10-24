@@ -66,6 +66,21 @@ struct HomographyMatrix {
     }
 
     /**
+     * @brief 3x3 matrix multiplication: C = A * B.
+     */
+    HomographyMatrix operator*(const HomographyMatrix& other) const {
+        HomographyMatrix res;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                res.at(r, c) = at(r, 0) * other.at(0, c) +
+                               at(r, 1) * other.at(1, c) +
+                               at(r, 2) * other.at(2, c);
+            }
+        }
+        return res;
+    }
+
+    /**
      * @brief Normalize matrix so that data[8] (h22) is equal to 1.0 (if non-zero).
      */
     void normalize() {
@@ -186,7 +201,22 @@ bool V0__homography_check_subset_collinear(
 );
 
 /**
- * @brief Step 4: Solve 4-point DLT linear system (8x8 with h22 = 1) via Gaussian elimination with partial pivoting.
+ * @brief Compute isotropic Hartley normalization matrix T and its inverse for 4 points.
+ * Centers the points at their centroid and scales coordinates so average distance to centroid is sqrt(2).
+ *
+ * @param pts 4 input points
+ * @param out_T Output 3x3 normalization matrix T
+ * @param out_inv_T Output 3x3 inverse normalization matrix T^-1
+ * @return true if valid, false if points are coincident
+ */
+bool V0__homography_compute_normalization_matrix(
+    const std::array<Point2D, 4>& pts,
+    HomographyMatrix& out_T,
+    HomographyMatrix& out_inv_T
+);
+
+/**
+ * @brief Step 4: Solve 4-point Normalized DLT linear system via Gaussian elimination with partial pivoting.
  */
 bool V0__homography_solve_4pt_dlt(
     const std::vector<PointCorrespondence>& correspondences,

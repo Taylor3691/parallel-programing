@@ -84,12 +84,70 @@ bool V0__homography_check_subset_collinear(
     return false;
 }
 
+bool V0__homography_compute_normalization_matrix(
+    const std::array<Point2D, 4>& pts,
+    HomographyMatrix& out_T,
+    HomographyMatrix& out_inv_T
+) {
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        sum_x += pts[i].x;
+        sum_y += pts[i].y;
+    }
+    double mean_x = sum_x * 0.25;
+    double mean_y = sum_y * 0.25;
+
+    double dist_sum = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        double dx = static_cast<double>(pts[i].x) - mean_x;
+        double dy = static_cast<double>(pts[i].y) - mean_y;
+        dist_sum += std::sqrt(dx * dx + dy * dy);
+    }
+    double avg_dist = dist_sum * 0.25;
+    if (avg_dist < 1e-12) {
+        return false; // Points are coincident
+    }
+
+    double s = std::sqrt(2.0) / avg_dist;
+
+    out_T.data = {
+        s,   0.0, -s * mean_x,
+        0.0, s,   -s * mean_y,
+        0.0, 0.0, 1.0
+    };
+
+    out_inv_T.data = {
+        1.0 / s, 0.0,     mean_x,
+        0.0,     1.0 / s, mean_y,
+        0.0,     0.0,     1.0
+    };
+
+    return true;
+}
+
 bool V0__homography_solve_4pt_dlt(
     const std::vector<PointCorrespondence>& correspondences,
     const std::array<int, 4>& indices,
     HomographyMatrix& out_H
 ) {
-    // 8x8 Linear system: M * h = b, where h22 is normalized to 1.0.
+    // 1. Extract 4 point pairs
+    std::array<Point2D, 4> pts_b;
+    std::array<Point2D, 4> pts_a;
+    for (int i = 0; i < 4; ++i) {
+        pts_b[i] = correspondences[indices[i]].pt_b;
+        pts_a[i] = correspondences[indices[i]].pt_a;
+    }
+
+    // 2. Compute Hartley coordinate normalization transformations
+    HomographyMatrix T_b, inv_T_b;
+    HomographyMatrix T_a, inv_T_a;
+    if (!V0__homography_compute_normalization_matrix(pts_b, T_b, inv_T_b) ||
+        !V0__homography_compute_normalization_matrix(pts_a, T_a, inv_T_a)) {
+        return false;
+    }
+
+    // 8x8 Linear system: M * h = b on normalized coordinates (Hartley Normalized DLT).
     // Each point pair (x_b, y_b) -> (x_a, y_a) contributes two equations:
     //   h00*x + h01*y + h02 - u*x*h20 - u*y*h21 = u
     //   h10*x + h11*y + h12 - v*x*h20 - v*y*h21 = v
@@ -97,11 +155,10 @@ bool V0__homography_solve_4pt_dlt(
     std::array<double, 8> b{};
 
     for (int i = 0; i < 4; ++i) {
-        const auto& corr = correspondences[indices[i]];
-        double x = corr.pt_b.x;
-        double y = corr.pt_b.y;
-        double u = corr.pt_a.x;
-        double v = corr.pt_a.y;
+        double x = T_b.data[0] * pts_b[i].x + T_b.data[2];
+        double y = T_b.data[4] * pts_b[i].y + T_b.data[5];
+        double u = T_a.data[0] * pts_a[i].x + T_a.data[2];
+        double v = T_a.data[4] * pts_a[i].y + T_a.data[5];
 
         int row1 = 2 * i;
         int row2 = 2 * i + 1;
@@ -162,21 +219,25 @@ bool V0__homography_solve_4pt_dlt(
         }
     }
 
-    // 3. Back-substitution
-    std::array<double, 9> h{};
-    h[8] = 1.0;
+    // 3. Back-substitution for normalized homography H_norm
+    HomographyMatrix H_norm;
+    H_norm.data[8] = 1.0;
     for (int r = 7; r >= 0; --r) {
         double sum = b[r];
         for (int c = r + 1; c < 8; ++c) {
-            sum -= M[r][c] * h[c];
+            sum -= M[r][c] * H_norm.data[c];
         }
-        h[r] = sum / M[r][r];
-        if (!std::isfinite(h[r])) {
+        H_norm.data[r] = sum / M[r][r];
+        if (!std::isfinite(H_norm.data[r])) {
             return false;
         }
     }
 
-    out_H.data = std::move(h);
+    // 4. Denormalization: H = T_a^-1 * H_norm * T_b
+    HomographyMatrix H = inv_T_a * H_norm * T_b;
+    H.normalize();
+
+    out_H = H;
     return true;
 }
 

@@ -461,6 +461,10 @@ bool test_generate_worked_example() {
     cfg.inlier_threshold = 3.0;
     cfg.seed = 42;
 
+    // Warmup so that reported timing reflects steady-state execution
+    for (int w = 0; w < 5; ++w) {
+        V0__homography_RANSAC(input, cfg);
+    }
     Stage5Output output = V0__homography_RANSAC(input, cfg);
 
     TEST_ASSERT(output.inlier_count == N_inliers, "Worked example must classify exactly 36 inliers");
@@ -486,6 +490,100 @@ bool test_generate_worked_example() {
 }
 
 // -----------------------------------------------------------------------------
+// Test 14: Hartley Coordinate Normalization Matrix Verification
+// -----------------------------------------------------------------------------
+bool test_coordinate_normalization_matrix() {
+    std::array<Point2D, 4> pts = {{
+        { 100.0f, 200.0f },
+        { 3500.0f, 250.0f },
+        { 3400.0f, 2000.0f },
+        { 150.0f, 1900.0f }
+    }};
+
+    HomographyMatrix T, inv_T;
+    TEST_ASSERT(V0__homography_compute_normalization_matrix(pts, T, inv_T), "Failed to compute normalization matrix");
+
+    // Transform points using T
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    std::array<Point2D, 4> norm_pts;
+    for (int i = 0; i < 4; ++i) {
+        norm_pts[i] = T.project(pts[i]);
+        sum_x += norm_pts[i].x;
+        sum_y += norm_pts[i].y;
+    }
+
+    // Centroid must be (0, 0)
+    TEST_ASSERT(std::abs(sum_x * 0.25) < 1e-4, "Normalized centroid x must be 0");
+    TEST_ASSERT(std::abs(sum_y * 0.25) < 1e-4, "Normalized centroid y must be 0");
+
+    // Average distance must be sqrt(2)
+    double dist_sum = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        dist_sum += std::sqrt(norm_pts[i].x * norm_pts[i].x + norm_pts[i].y * norm_pts[i].y);
+    }
+    double avg_dist = dist_sum * 0.25;
+    TEST_ASSERT(std::abs(avg_dist - std::sqrt(2.0)) < 1e-4, "Normalized avg distance must be sqrt(2)");
+
+    // T * inv_T must be Identity
+    HomographyMatrix eye = inv_T * T;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double expected = (r == c) ? 1.0 : 0.0;
+            TEST_ASSERT(std::abs(eye.at(r, c) - expected) < 1e-6, "inv_T * T must equal Identity");
+        }
+    }
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// Test 15: 4-Point Normalized DLT Numerical Stability on Large (4K) Coordinates
+// -----------------------------------------------------------------------------
+bool test_dlt_large_coordinates_4k_stability() {
+    // 4K coordinate domain: coordinates > 2000 px, spanning up to 3840x2160
+    HomographyMatrix H_gt;
+    H_gt.data = {
+        1.05, -0.05, 120.0,
+        0.05,  1.02, -80.0,
+        0.00003, -0.00001, 1.0
+    };
+
+    std::vector<Point2D> pts_b = {
+        { 200.0f,  300.0f },
+        { 3600.0f, 400.0f },
+        { 3500.0f, 2100.0f },
+        { 250.0f,  2000.0f }
+    };
+
+    std::vector<PointCorrespondence> corrs;
+    for (const auto& pb : pts_b) {
+        Point2D pa = H_gt.project(pb);
+        corrs.push_back({ pa, pb });
+    }
+
+    std::array<int, 4> indices = { 0, 1, 2, 3 };
+    HomographyMatrix H_est;
+    TEST_ASSERT(V0__homography_solve_4pt_dlt(corrs, indices, H_est), "Normalized DLT failed on 4K coordinates");
+
+    // Reprojection error must be < 10^-3 px across all 4 points
+    for (int i = 0; i < 4; ++i) {
+        double err = V0__homography_compute_error(H_est, corrs[i]);
+        TEST_ASSERT(err < 1e-3, "4K reprojection error must be < 10^-3 px");
+    }
+
+    // Verify parameter recovery against ground truth
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double diff = std::abs(H_est.at(r, c) - H_gt.at(r, c));
+            TEST_ASSERT(diff < 1e-2, "4K estimated H parameter deviation too high");
+        }
+    }
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
 // Main Test Suite Runner
 // -----------------------------------------------------------------------------
 int main() {
@@ -506,6 +604,8 @@ int main() {
     RUN_TEST(test_config_io);
     RUN_TEST(test_output_serialization);
     RUN_TEST(test_generate_worked_example);
+    RUN_TEST(test_coordinate_normalization_matrix);
+    RUN_TEST(test_dlt_large_coordinates_4k_stability);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;
