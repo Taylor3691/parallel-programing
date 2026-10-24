@@ -29,8 +29,11 @@ endif()
 
 # Thư mục include header
 include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/base
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
@@ -146,4 +149,37 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
         tests/test_stage5.cpp
     )
     target_link_libraries(test_stage5 PRIVATE stage5_homography)
+endif()
+
+# ==============================================================================
+# Unified CLI & Benchmark Executable: stitch
+# ==============================================================================
+add_executable(stitch
+    src/main.cpp
+    src/pipeline/v0_pipeline_runner.cpp
+    src/benchmark/benchmark_harness.cpp
+)
+target_link_libraries(stitch PRIVATE
+    stage5_homography
+    stage4_matching
+    stage3_description
+    stage2_keypoint_detection
+    stage1_preprocessing
+    image_base
+)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
+    add_executable(test_benchmark
+        tests/test_benchmark.cpp
+        src/pipeline/v0_pipeline_runner.cpp
+        src/benchmark/benchmark_harness.cpp
+    )
+    target_link_libraries(test_benchmark PRIVATE
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
 endif()
