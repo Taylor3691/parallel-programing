@@ -80,6 +80,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage1.cpp")
     target_link_libraries(demo_stage1 PRIVATE stage1_preprocessing)
 endif()
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_stage1.cpp")
+    add_executable(test_stage1
+        tests/stage1/test_stage1.cpp
+    )
+    target_link_libraries(test_stage1 PRIVATE stage1_preprocessing)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage1.cpp")
+    add_executable(test_stage1
+        tests/test_stage1.cpp
+    )
+    target_link_libraries(test_stage1 PRIVATE stage1_preprocessing)
+endif()
+
 # Stage 2: Keypoint Detection (FAST V0)
 add_library(stage2_keypoint_detection STATIC
     src/2-keypoint-detection/V0-data.cpp
@@ -94,6 +106,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage2.cpp")
         tests/demo_stage2.cpp
     )
     target_link_libraries(demo_stage2 PRIVATE stage2_keypoint_detection)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage2/test_stage2.cpp")
+    add_executable(test_stage2
+        tests/stage2/test_stage2.cpp
+    )
+    target_link_libraries(test_stage2 PRIVATE stage2_keypoint_detection)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage2.cpp")
+    add_executable(test_stage2
+        tests/test_stage2.cpp
+    )
+    target_link_libraries(test_stage2 PRIVATE stage2_keypoint_detection)
 endif()
 
 # Stage 3: Feature Description (BRIEF V0)
