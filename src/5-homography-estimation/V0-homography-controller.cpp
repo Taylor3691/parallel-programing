@@ -1,5 +1,6 @@
 #include "V0-homography.hpp"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -12,13 +13,17 @@ V0HomographyController::V0HomographyController(HomographyConfig config)
     validateConfig();
 }
 
-void V0HomographyController::validateConfig() const {
-    if (config_.max_iterations <= 0) {
+void V0HomographyController::validateConfig(const HomographyConfig& config) const {
+    if (config.max_iterations <= 0) {
         throw std::invalid_argument("[V0HomographyController] max_iterations must be positive");
     }
-    if (config_.inlier_threshold <= 0.0) {
-        throw std::invalid_argument("[V0HomographyController] inlier_threshold must be positive");
+    if (!std::isfinite(config.inlier_threshold) || config.inlier_threshold <= 0.0) {
+        throw std::invalid_argument("[V0HomographyController] inlier_threshold must be positive and finite");
     }
+}
+
+void V0HomographyController::validateConfig() const {
+    validateConfig(config_);
 }
 
 void V0HomographyController::validateInput(const Stage5Input& input) const {
@@ -50,7 +55,7 @@ Stage5Output V0HomographyController::V0_estimate_homography(const Stage5Input& i
 }
 
 Stage5Output V0HomographyController::V0_estimate_homography(const Stage5Input& input, const HomographyConfig& config) {
-    validateConfig();
+    validateConfig(config);
     validateInput(input);
 
     Stage5Output result = V0__homography_RANSAC(input, config);
