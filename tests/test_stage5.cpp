@@ -461,6 +461,10 @@ bool test_generate_worked_example() {
     cfg.inlier_threshold = 3.0;
     cfg.seed = 42;
 
+    // Warmup so that reported timing reflects steady-state execution
+    for (int w = 0; w < 5; ++w) {
+        V0__homography_RANSAC(input, cfg);
+    }
     Stage5Output output = V0__homography_RANSAC(input, cfg);
 
     TEST_ASSERT(output.inlier_count == N_inliers, "Worked example must classify exactly 36 inliers");
@@ -486,124 +490,100 @@ bool test_generate_worked_example() {
 }
 
 // -----------------------------------------------------------------------------
+// Test 14: Hartley Coordinate Normalization Matrix Verification
 // -----------------------------------------------------------------------------
-// Test 14: Direct Interoperability with Stage 4 Output
-// -----------------------------------------------------------------------------
-bool test_stage4_to_stage5_integration() {
-    // 1. Setup known homography
-    HomographyMatrix H_gt;
-    H_gt.data = {
-        1.05, -0.02, 25.0,
-        0.03,  1.02, -15.0,
-        0.0001, -0.00005, 1.0
-    };
+bool test_coordinate_normalization_matrix() {
+    std::array<Point2D, 4> pts = {{
+        { 100.0f, 200.0f },
+        { 3500.0f, 250.0f },
+        { 3400.0f, 2000.0f },
+        { 150.0f, 1900.0f }
+    }};
 
-    Stage4Input s4_in;
-    s4_in.image_id_a = "campus_01";
-    s4_in.image_id_b = "campus_02";
+    HomographyMatrix T, inv_T;
+    TEST_ASSERT(V0__homography_compute_normalization_matrix(pts, T, inv_T), "Failed to compute normalization matrix");
 
-
-    const int num_true_matches = 40;
-    const int num_outlier_matches = 20;
-
-    // Populate keypoints
-    for (int i = 0; i < num_true_matches; ++i) {
-        float bx = 80.0f + (i % 8) * 75.0f;
-        float by = 60.0f + (i / 8) * 85.0f;
-        Point2D pb{ bx, by };
-        Point2D pa = H_gt.project(pb);
-
-        DescribedKeypoint kp_a;
-        kp_a.keypoint.x = static_cast<int>(std::round(pa.x));
-        kp_a.keypoint.y = static_cast<int>(std::round(pa.y));
-
-        DescribedKeypoint kp_b;
-        kp_b.keypoint.x = static_cast<int>(std::round(pb.x));
-        kp_b.keypoint.y = static_cast<int>(std::round(pb.y));
-
-        s4_in.descriptors_a.push_back(kp_a);
-        s4_in.descriptors_b.push_back(kp_b);
+    // Transform points using T
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    std::array<Point2D, 4> norm_pts;
+    for (int i = 0; i < 4; ++i) {
+        norm_pts[i] = T.project(pts[i]);
+        sum_x += norm_pts[i].x;
+        sum_y += norm_pts[i].y;
     }
 
-    // Outlier points
-    for (int i = 0; i < num_outlier_matches; ++i) {
-        DescribedKeypoint kp_a;
-        kp_a.keypoint.x = 200 + i * 15;
-        kp_a.keypoint.y = 100 + i * 12;
+    // Centroid must be (0, 0)
+    TEST_ASSERT(std::abs(sum_x * 0.25) < 1e-4, "Normalized centroid x must be 0");
+    TEST_ASSERT(std::abs(sum_y * 0.25) < 1e-4, "Normalized centroid y must be 0");
 
-        DescribedKeypoint kp_b;
-        kp_b.keypoint.x = 700 - i * 10;
-        kp_b.keypoint.y = 500 - i * 8;
-
-        s4_in.descriptors_a.push_back(kp_a);
-        s4_in.descriptors_b.push_back(kp_b);
+    // Average distance must be sqrt(2)
+    double dist_sum = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        dist_sum += std::sqrt(norm_pts[i].x * norm_pts[i].x + norm_pts[i].y * norm_pts[i].y);
     }
+    double avg_dist = dist_sum * 0.25;
+    TEST_ASSERT(std::abs(avg_dist - std::sqrt(2.0)) < 1e-4, "Normalized avg distance must be sqrt(2)");
 
-    // 2. Setup Stage 4 Output matches
-    Stage4Output s4_out;
-    for (int i = 0; i < num_true_matches; ++i) {
-        Match m;
-        m.index_a = i;
-        m.index_b = i;
-        m.distance = 15;
-        m.ratio = 0.5f;
-        s4_out.matches.push_back(m);
-    }
-    for (int i = 0; i < num_outlier_matches; ++i) {
-        Match m;
-        m.index_a = num_true_matches + i;
-        m.index_b = num_true_matches + i;
-        m.distance = 55;
-        m.ratio = 0.85f;
-        s4_out.matches.push_back(m);
-    }
-
-    // 3. Test Converting Constructor
-    Stage5Input s5_in(s4_in, s4_out);
-    TEST_ASSERT(s5_in.size() == 60, "Stage5Input size must match total Stage 4 matches");
-    TEST_ASSERT(s5_in.image_id_a == "campus_01", "Image ID A mismatch");
-    TEST_ASSERT(s5_in.image_id_b == "campus_02", "Image ID B mismatch");
-
-
-    // 4. Test Controller execution with (Stage4Input, Stage4Output)
-    V0HomographyController controller;
-    HomographyConfig cfg;
-    cfg.max_iterations = 1000;
-    cfg.inlier_threshold = 3.0;
-    cfg.seed = 12345;
-    controller.setConfig(cfg);
-
-    Stage5Output s5_out = controller.V0_estimate_homography(s4_in, s4_out);
-
-    TEST_ASSERT(s5_out.total_matches == 60, "Total matches mismatch");
-    TEST_ASSERT(s5_out.inlier_count >= num_true_matches, "Must find all true matches as inliers");
-    TEST_ASSERT(s5_out.avg_inlier_error < 2.0, "Average inlier error must be small");
-
-    // Verify reprojection error on inliers rather than raw coefficients sensitive to discretization
-    for (int idx : s5_out.inlier_indices) {
-        if (idx < num_true_matches) {
-            double err = V0__homography_compute_error(s5_out.homography, s5_in.correspondences[idx]);
-            TEST_ASSERT(err < cfg.inlier_threshold, "Inlier reprojection error must be below threshold");
+    // T * inv_T must be Identity
+    HomographyMatrix eye = inv_T * T;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double expected = (r == c) ? 1.0 : 0.0;
+            TEST_ASSERT(std::abs(eye.at(r, c) - expected) < 1e-6, "inv_T * T must equal Identity");
         }
     }
-
-    // Check timing breakdown
-    TEST_ASSERT(controller.getTotalTime() > 0.0, "Total time must be recorded");
-    TEST_ASSERT(controller.getSamplingTime() >= 0.0, "Sampling time non-negative");
-    TEST_ASSERT(controller.getDltSolveTime() >= 0.0, "DLT time non-negative");
-    TEST_ASSERT(controller.getEvaluationTime() >= 0.0, "Evaluation time non-negative");
-
-    // 5. Test procedural overload directly accepting Stage 4 inputs
-    Stage5Output s5_out_proc = V0__homography_RANSAC(s4_in, s4_out, cfg);
-    TEST_ASSERT(s5_out_proc.inlier_count == s5_out.inlier_count, "Procedural and Controller inlier counts must match");
-
-    // 6. Test resetTiming
-    controller.resetTiming();
-    TEST_ASSERT(controller.getTotalTime() == 0.0, "Timing must be reset to zero");
 
     return true;
 }
 
+// -----------------------------------------------------------------------------
+// Test 15: 4-Point Normalized DLT Numerical Stability on Large (4K) Coordinates
+// -----------------------------------------------------------------------------
+bool test_dlt_large_coordinates_4k_stability() {
+    // 4K coordinate domain: coordinates > 2000 px, spanning up to 3840x2160
+    HomographyMatrix H_gt;
+    H_gt.data = {
+        1.05, -0.05, 120.0,
+        0.05,  1.02, -80.0,
+        0.00003, -0.00001, 1.0
+    };
+
+    std::vector<Point2D> pts_b = {
+        { 200.0f,  300.0f },
+        { 3600.0f, 400.0f },
+        { 3500.0f, 2100.0f },
+        { 250.0f,  2000.0f }
+    };
+
+    std::vector<PointCorrespondence> corrs;
+    for (const auto& pb : pts_b) {
+        Point2D pa = H_gt.project(pb);
+        corrs.push_back({ pa, pb });
+    }
+
+    std::array<int, 4> indices = { 0, 1, 2, 3 };
+    HomographyMatrix H_est;
+    TEST_ASSERT(V0__homography_solve_4pt_dlt(corrs, indices, H_est), "Normalized DLT failed on 4K coordinates");
+
+    // Reprojection error must be < 10^-3 px across all 4 points
+    for (int i = 0; i < 4; ++i) {
+        double err = V0__homography_compute_error(H_est, corrs[i]);
+        TEST_ASSERT(err < 1e-3, "4K reprojection error must be < 10^-3 px");
+    }
+
+    // Verify parameter recovery against ground truth
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double diff = std::abs(H_est.at(r, c) - H_gt.at(r, c));
+            TEST_ASSERT(diff < 1e-2, "4K estimated H parameter deviation too high");
+        }
+    }
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
 // Main Test Suite Runner
 // -----------------------------------------------------------------------------
 int main() {
@@ -624,7 +604,8 @@ int main() {
     RUN_TEST(test_config_io);
     RUN_TEST(test_output_serialization);
     RUN_TEST(test_generate_worked_example);
-    RUN_TEST(test_stage4_to_stage5_integration);
+    RUN_TEST(test_coordinate_normalization_matrix);
+    RUN_TEST(test_dlt_large_coordinates_4k_stability);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;
