@@ -40,6 +40,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3-description
     ${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching
     ${CMAKE_CURRENT_SOURCE_DIR}/src/5-homography-estimation
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/6-warping-blending
 )
 
 # Thư viện core xử lý ảnh dùng chung
@@ -190,6 +191,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
     target_link_libraries(test_stage5 PRIVATE stage5_homography)
 endif()
 
+# Stage 6: Warping và feather blending V0
+add_library(stage6_warping_blending STATIC
+    src/6-warping-blending/V0-data.cpp
+    src/6-warping-blending/V0-warping.cpp
+    src/6-warping-blending/V0-blending.cpp
+    src/6-warping-blending/V0-warping-blending-controller.cpp
+)
+target_link_libraries(stage6_warping_blending PUBLIC stage5_homography)
+
 # ==============================================================================
 # Unified CLI & Benchmark Executable: stitch
 # ==============================================================================
@@ -199,6 +209,7 @@ add_executable(stitch
     src/benchmark/benchmark_harness.cpp
 )
 target_link_libraries(stitch PRIVATE
+    stage6_warping_blending
     stage5_homography
     stage4_matching
     stage3_description
@@ -214,6 +225,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         src/benchmark/benchmark_harness.cpp
     )
     target_link_libraries(test_benchmark PRIVATE
+        stage6_warping_blending
         stage5_homography
         stage4_matching
         stage3_description
@@ -222,15 +234,6 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         image_base
     )
 endif()
-
-# Stage 6: Warping và feather blending V0
-add_library(stage6_warping_blending STATIC
-    src/6-warping-blending/V0-data.cpp
-    src/6-warping-blending/V0-warping.cpp
-    src/6-warping-blending/V0-blending.cpp
-    src/6-warping-blending/V0-warping-blending-controller.cpp
-)
-target_link_libraries(stage6_warping_blending PUBLIC stage5_homography)
 
 add_executable(demo_stage6 tests/demo_stage6.cpp)
 target_link_libraries(demo_stage6 PRIVATE stage6_warping_blending)

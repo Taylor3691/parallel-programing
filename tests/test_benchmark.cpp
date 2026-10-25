@@ -154,7 +154,9 @@ void test_pipeline_runner_v0_execution() {
     TEST_ASSERT(res.timings.stage3_brief_ms > 0.0);
     TEST_ASSERT(res.timings.stage4_matching_ms > 0.0);
     TEST_ASSERT(res.timings.stage5_homography_ms > 0.0);
+    TEST_ASSERT(res.timings.stage6_warping_ms > 0.0);
     TEST_ASSERT(!res.output_image.empty());
+    TEST_ASSERT(res.output_image.getWidth() > imgA.getWidth());
 }
 
 // 11. Benchmark Harness statistics correctness

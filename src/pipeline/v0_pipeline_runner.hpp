@@ -6,13 +6,13 @@
 #include "V0-BRIEF.hpp"
 #include "V0-mactching.hpp"
 #include "V0-homography.hpp"
+#include "V0-warping-blending.hpp"
 
 /**
  * @class V0PipelineRunner
  * @brief Reference Sequential CPU implementation (V0).
  *
- * Sequentially chains Stage 1 through Stage 5 using single-threaded C++ controllers,
- * with an inline placeholder for Stage 6 (Warping & Blending) until integrated.
+ * Sequentially chains Stage 1 through Stage 6 using single-threaded C++ controllers.
  */
 class V0PipelineRunner : public IPipelineRunner {
 public:
@@ -34,4 +34,5 @@ private:
     BriefConfig m_briefConfig;
     MatchingConfig m_matchingConfig;
     HomographyConfig m_homoConfig;
+    WarpingBlendingConfig m_warpConfig;
 };

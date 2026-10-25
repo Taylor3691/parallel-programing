@@ -24,6 +24,9 @@ V0PipelineRunner::V0PipelineRunner() {
     m_homoConfig.max_iterations = 1000;
     m_homoConfig.inlier_threshold = 3.0;
     m_homoConfig.seed = 42;
+
+    // Stage 6: Warping & Blending configuration
+    m_warpConfig.max_canvas_pixels = 32000000;
 }
 
 PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage& imgB) {
@@ -89,19 +92,13 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         result.inliers = s5Out.inlier_count;
 
         // ---------------------------------------------------------------------
-        // Stage 6: Warping & Blending (Placeholder until Stage 6 is integrated)
+        // Stage 6: Warping & Blending (Inverse Bilinear Warping + Feathering)
         // ---------------------------------------------------------------------
         auto s6_start = std::chrono::high_resolution_clock::now();
-
-        // TODO: Wire Stage 6 once completed:
-        //   Stage6Input s6In(imgA, imgB, s5Out.homography);
-        //   V0WarpingController warpCtrl;
-        //   Stage6Output s6Out = warpCtrl.V0_warp_and_blend(s6In);
-        //   result.output_image = s6Out.getImage();
-
-        // Interim placeholder: Copy Image A as placeholder so image save succeeds
-        result.output_image = imgA;
-
+        V0WarpingBlendingController warpCtrl(m_warpConfig);
+        Stage6Input s6In(imgA, imgB, s5Out);
+        Stage6Output s6Out = warpCtrl.V0_warping_blending(s6In);
+        result.output_image = s6Out.panorama;
         auto s6_end = std::chrono::high_resolution_clock::now();
         result.timings.stage6_warping_ms = std::chrono::duration<double, std::milli>(s6_end - s6_start).count();
 

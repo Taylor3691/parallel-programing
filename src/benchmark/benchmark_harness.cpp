@@ -151,7 +151,7 @@ void BenchmarkHarness::printReport(
     printStageRow("Stage 3: Feature Description (BRIEF-256)", stats.avg.stage3_brief_ms, stats.min.stage3_brief_ms);
     printStageRow("Stage 4: Feature Matching (Brute-Force)", stats.avg.stage4_matching_ms, stats.min.stage4_matching_ms);
     printStageRow("Stage 5: Homography Estimation (RANSAC DLT)", stats.avg.stage5_homography_ms, stats.min.stage5_homography_ms);
-    printStageRow("Stage 6: Warping & Blending [Pending Stage 6]", stats.avg.stage6_warping_ms, stats.min.stage6_warping_ms);
+    printStageRow("Stage 6: Warping & Blending (Feathering)", stats.avg.stage6_warping_ms, stats.min.stage6_warping_ms);
     printStageRow("Host-Device Transfer (CUDA)", stats.avg.host_device_transfer_ms, stats.min.host_device_transfer_ms);
 
     os << line_dash << "\n";
@@ -171,9 +171,5 @@ void BenchmarkHarness::printReport(
        << std::right << std::setw(11) << std::fixed << std::setprecision(2) << stats.end_to_end_ms << " ms"
        << "       (Read + Warmup + " << stats.runs_count << " Runs + Write)\n";
 
-    os << line_eq << "\n";
-    os << "[NOTE] Stage 6 (Warping & Blending) is currently in development.\n"
-       << "       Stages 1 through 5 executed successfully.\n"
-       << "       The saved output image is an interim placeholder until Stage 6 is integrated.\n";
     os << line_eq << "\n\n";
 }
