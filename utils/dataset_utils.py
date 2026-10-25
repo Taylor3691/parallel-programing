@@ -166,7 +166,7 @@ def requirement_checklist(meta: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFra
         columns=["Tiêu chí", "Yêu cầu", "Dataset nhóm", "Đạt"],
     )
     table["Dataset nhóm"] = table["Dataset nhóm"].astype(str)
-    table["Đạt"] = table["Đạt"].map({True: "✅", False: "❌"})
+    table["Đạt"] = table["Đạt"].map({True: "V", False: "X"})
     return table
 
 
