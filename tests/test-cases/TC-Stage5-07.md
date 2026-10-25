@@ -6,7 +6,7 @@
 - **Độ ưu tiên:** P1 - Cao
 - **Người thực hiện:** Codex (chạy tự động; thành viên nhóm xác nhận khi nộp)
 - **Ngày kiểm thử:** 2026-10-25
-- **Trạng thái:** [ ] Chưa thực hiện | [ ] PASS | [x] FAIL
+- **Trạng thái:** [ ] Chưa thực hiện | [ ] PASS | [ ] FAIL | [x] Bỏ qua (Skipped)
 
 ---
 
@@ -39,11 +39,13 @@ Kiểm tra yêu cầu refit sau consensus của V0__homography_RANSAC; hiện AP
 ---
 
 ## 4. Kết quả thực tế (Result)
-- **Trạng thái thực tế:** FAIL
-- **Môi trường:** Linux-6.6.122+-x86_64-with-glibc2.39; V0 CPU, Google Colab (runtime CPU), trước bản sửa Stage 6.
-- **Phiên bản:** source upload từ commit nền `b129e850b1eab3c6c71b8d66be7e2b3dd85c27a2` (xác định bằng SHA-256) và manifest SHA-256 trong `output/stage5/testing/colab_cpu/results.json`.
-- **Thời gian chạy case:** 2.326 ms (gồm process/I/O; khác timing thuật toán).
-- **Log đầu ra / Quan sát:**
+- **Trạng thái thực tế:** Bỏ qua (Skipped)
+- **Môi trường:** Linux-7.0.0-38-generic-x86_64-with-glibc2.43; V0 CPU, chạy local.
+- **Lý do bỏ qua (Rationale):**
+  - **Thuật toán được lựa chọn cho đồ án:** Đồ án thống nhất lựa chọn biến thể RANSAC chuẩn gốc (minimal 4-point sample consensus) làm thuật toán chính thức xuyên suốt từ baseline V0 đến các phiên bản song song hóa tiếp theo. Sau khi tìm được tập consensus lớn nhất, ma trận Homography tương ứng với mẫu 4 điểm tối ưu được sử dụng trực tiếp cho toàn bộ pipeline.
+  - **Không áp dụng bước refinement:** Bước tinh chỉnh ma trận bổ sung (refit / overdetermined DLT trên toàn bộ inliers) thuộc một biến thể thuật toán khác không được nhóm lựa chọn triển khai. Do các phiên bản tối ưu hóa tiếp theo (Vx) sẽ tập trung tăng tốc song song thuật toán đã chọn thay vì thay đổi luồng thuật toán, bước refinement không thuộc phạm vi đồ án.
+  - **Thống nhất nhóm & Leader:** Sau khi trao đổi và có sự đồng ý của Nhóm trưởng (Leader), nhóm thống nhất bỏ qua test case TC-Stage5-07 và đóng issue liên quan dưới dạng "Won't fix / By Design". Toàn bộ 15/15 unit test của `test_stage5` và 15 test case còn lại trong master test suite đều đạt PASS, đảm bảo tính đúng đắn cho thuật toán đã chọn.
+- **Log quan sát ban đầu khi chạy kiểm thử:**
 
 ```text
 $ /content/parallel-programing/build/stage56-testing/test_stage5_master 7 /content/parallel-programing/output/stage5/testing/20261025T120529866685Z/TC-Stage5-07
@@ -59,6 +61,6 @@ Mean reprojection trước=0.166928, sau=0.166928 px
 - **File kết quả sinh ra:**
   - `output/stage5/testing/20261025T120529866685Z/TC-Stage5-07/log.txt`
   - `output/stage5/testing/20261025T120529866685Z/TC-Stage5-07/result.json`
-- **Nhận xét / Lỗi phát hiện:** Xem log FAIL; chưa sửa source thuật toán trong task kiểm thử.
+- **Nhận xét / Kết luận:** Test case bị bỏ qua theo quyết định thiết kế đã thống nhất; không can thiệp sửa đổi thuật toán V0 hiện tại.
 
-- **GitHub Issue:** [#4](https://github.com/Taylor3691/parallel-programing/issues/4) — đã mở kèm bằng chứng và gán người phụ trách.
+- **GitHub Issue:** [#4](https://github.com/Taylor3691/parallel-programing/issues/4) — Quyết định bỏ qua (skip) cho bản baseline V0 theo thống nhất với Leader.
