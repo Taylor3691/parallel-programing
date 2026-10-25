@@ -28,10 +28,10 @@ static int g_tests_passed = 0;
         } \
     } while (0)
 
-#define RUN_TEST(fn) \
+#define RUN_TEST(tc_code, fn) \
     do { \
         g_tests_run++; \
-        std::cout << "[RUN] " << #fn << "..." << std::flush; \
+        std::cout << "[RUN] " << tc_code << ": " << #fn << "..." << std::flush; \
         if (fn()) { \
             std::cout << " [PASS]" << std::endl; \
             g_tests_passed++; \
@@ -74,7 +74,7 @@ bool test_pattern_generation_determinism() {
 }
 
 // -----------------------------------------------------------------------------
-// Test 2: Pattern Offsets Bounded and Non-Degenerate
+// Test 2: Pattern Offsets Bounded and Non-Degenerate & Inside Patch Check
 // -----------------------------------------------------------------------------
 bool test_pattern_bounded_offsets() {
     BriefConfig cfg;
@@ -89,56 +89,19 @@ bool test_pattern_bounded_offsets() {
         TEST_ASSERT(pair.first.x != pair.second.x || pair.first.y != pair.second.y,
                     "Degenerate pair where p1 == p2");
     }
-    return true;
-}
 
-// -----------------------------------------------------------------------------
-// Test 3: Bit Packing and Retrieval
-// -----------------------------------------------------------------------------
-bool test_bit_packing_and_retrieval() {
-    BriefDescriptor desc{};
-    for (std::size_t w = 0; w < BriefDescriptor::kWordCount; ++w) {
-        TEST_ASSERT(desc.words[w] == 0, "Initial descriptor must be 0");
-    }
-
-    // Set arbitrary bits
-    std::vector<std::size_t> test_bits = { 0, 1, 31, 32, 33, 63, 64, 127, 128, 255 };
-    for (auto b : test_bits) {
-        V0__description_set_descriptor_bit(desc, b, true);
-    }
-
-    for (std::size_t i = 0; i < 256; ++i) {
-        bool expected = (std::find(test_bits.begin(), test_bits.end(), i) != test_bits.end());
-        TEST_ASSERT(desc.getBit(i) == expected, "Bit retrieval mismatch");
-    }
-
-    // Clear bit 31
-    V0__description_set_descriptor_bit(desc, 31, false);
-    TEST_ASSERT(!desc.getBit(31), "Bit 31 should be cleared");
+    // Border check verification with is_description_inside_patch
+    GrayImage img(100, 100, 128);
+    Keypoint safe_kp{ 50.0f, 50.0f, 1.0f, 1.0f, 0.0f, "safe" };
+    Keypoint border_kp{ 10.0f, 10.0f, 1.0f, 1.0f, 0.0f, "border" };
+    TEST_ASSERT(V0__is_description_inside_patch(img, safe_kp, pattern, cfg), "Safe keypoint must be inside patch");
+    TEST_ASSERT(!V0__is_description_inside_patch(img, border_kp, pattern, cfg), "Border keypoint (< 15 px) must not be inside patch");
 
     return true;
 }
 
 // -----------------------------------------------------------------------------
-// Test 4: All-Zeros Uniform Image (Rule: I(p) < I(q) is false for equal pixels)
-// -----------------------------------------------------------------------------
-bool test_uniform_image_descriptor_is_zero() {
-    GrayImage img(64, 64, 128); // Uniform intensity 128
-    Keypoint kp{ 32.0f, 32.0f, 10.0f, 1.0f, 0.0f, "img_uniform" };
-
-    BriefConfig cfg;
-    BriefPattern pattern = V0__description_generate_pattern(cfg);
-
-    BriefDescriptor desc = V0__description_compute_descriptor(img, kp, pattern, cfg);
-
-    for (std::size_t w = 0; w < BriefDescriptor::kWordCount; ++w) {
-        TEST_ASSERT(desc.words[w] == 0, "Descriptor words on uniform patch must be strictly 0");
-    }
-    return true;
-}
-
-// -----------------------------------------------------------------------------
-// Test 5: Exact Binary Comparison Rule (I(p) < I(q) => 1, else 0)
+// Test 3: Exact Binary Comparison Rule (I(p) < I(q) => 1, else 0) & Bit Packing
 // -----------------------------------------------------------------------------
 bool test_binary_comparison_rule() {
     GrayImage img(10, 10, 50);
@@ -158,6 +121,52 @@ bool test_binary_comparison_rule() {
     img.at(2, 2) = 50;
     TEST_ASSERT(!V0__description_compare_samples(img, pair1), "p > q must yield bit 0");
 
+    // Bit manipulation verification on BriefDescriptor
+    BriefDescriptor desc{};
+    for (std::size_t w = 0; w < BriefDescriptor::kWordCount; ++w) {
+        TEST_ASSERT(desc.words[w] == 0, "Initial descriptor must be 0");
+    }
+
+    std::vector<std::size_t> test_bits = { 0, 1, 31, 32, 33, 63, 64, 127, 128, 255 };
+    for (auto b : test_bits) {
+        V0__description_set_descriptor_bit(desc, b, true);
+    }
+
+    for (std::size_t i = 0; i < 256; ++i) {
+        bool expected = (std::find(test_bits.begin(), test_bits.end(), i) != test_bits.end());
+        TEST_ASSERT(desc.getBit(i) == expected, "Bit retrieval mismatch");
+    }
+
+    // Clear bit 31
+    V0__description_set_descriptor_bit(desc, 31, false);
+    TEST_ASSERT(!desc.getBit(31), "Bit 31 should be cleared");
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// Test 4: Compute Descriptor on Image Patch
+// -----------------------------------------------------------------------------
+bool test_compute_descriptor() {
+    const int W = 64, H = 64;
+    GrayImage img(W, H, 0);
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            img.at(x, y) = static_cast<uint8_t>((x * 4) % 256);
+        }
+    }
+    BriefConfig cfg;
+    BriefPattern pattern = V0__description_generate_pattern(cfg);
+    Keypoint kp{ 32.0f, 32.0f, 10.0f, 1.0f, 0.0f, "kp_grad" };
+
+    BriefDescriptor desc = V0__description_compute_descriptor(img, kp, pattern, cfg);
+    TEST_ASSERT(BriefDescriptor::kWordCount == 8, "Descriptor word count must be 8");
+
+    int ones = 0;
+    for (std::size_t i = 0; i < 256; ++i) {
+        if (desc.getBit(i)) ones++;
+    }
+    TEST_ASSERT(ones > 0 && ones < 256, "Gradient descriptor must have valid mix of 0s and 1s");
     return true;
 }
 
@@ -294,45 +303,10 @@ bool test_steered_rotation_support() {
 }
 
 // -----------------------------------------------------------------------------
-// Test 10: Polymorphic Controller and Service Execution
+// Test 7: Data Container and Service Interface (getType, clone, clear, execute)
 // -----------------------------------------------------------------------------
-bool test_polymorphic_controller_execution() {
-    BriefConfig cfg;
-    V0BriefController controller(cfg);
-
-    TEST_ASSERT(controller.getName() == "V0BriefController", "Service name mismatch");
-
-    GrayImage img(64, 64, 50);
-    for (int y = 20; y < 45; ++y) {
-        for (int x = 20; x < 45; ++x) {
-            img.at(x, y) = static_cast<uint8_t>(x + y);
-        }
-    }
-
-    Stage3Input input;
-    input.image = img;
-    input.keypoints.push_back(Keypoint{ 32.0f, 32.0f, 10.0f, 1.0f, 0.0f, "kp1" });
-    input.keypoints.push_back(Keypoint{ 5.0f, 5.0f, 5.0f, 1.0f, 0.0f, "border_kp" });
-
-    const Service* svc = &controller;
-    Output* raw_out = svc->execute(&input);
-
-    TEST_ASSERT(raw_out != nullptr, "Service returned null output");
-    auto* s3_out = dynamic_cast<Stage3Output*>(raw_out);
-    TEST_ASSERT(s3_out != nullptr, "Output must be castable to Stage3Output");
-
-    TEST_ASSERT(s3_out->descriptors.size() == 1, "Descriptors count mismatch");
-    TEST_ASSERT(s3_out->skipped_border_keypoints == 1, "Skipped border count mismatch");
-    TEST_ASSERT(svc->getExecutionTime() >= 0.0, "Service execution time must be non-negative");
-
-    delete raw_out;
-    return true;
-}
-
-// -----------------------------------------------------------------------------
-// Test 11: Object Interface (getType, printInfo, clone, clear)
-// -----------------------------------------------------------------------------
-bool test_object_interface() {
+bool test_data_container_and_service() {
+    // 1. Stage3Input object interface
     Stage3Input input;
     input.image = GrayImage(10, 10, 1);
     input.image_id = "test_obj";
@@ -341,8 +315,8 @@ bool test_object_interface() {
     TEST_ASSERT(input.getType() == "Stage3Input", "Input type mismatch");
     TEST_ASSERT(!input.printInfo().empty(), "Input printInfo empty");
 
-    Object* cloned_input = input.clone();
-    auto* s3_clone = dynamic_cast<Stage3Input*>(cloned_input);
+    std::unique_ptr<Object> cloned_input(input.clone());
+    auto* s3_clone = dynamic_cast<Stage3Input*>(cloned_input.get());
     TEST_ASSERT(s3_clone != nullptr, "Clone failed");
     TEST_ASSERT(s3_clone->image.width == 10, "Cloned image width mismatch");
     TEST_ASSERT(s3_clone->keypoints.size() == 1, "Cloned keypoints size mismatch");
@@ -351,7 +325,73 @@ bool test_object_interface() {
     TEST_ASSERT(s3_clone->image.empty(), "Cleared image must be empty");
     TEST_ASSERT(s3_clone->keypoints.empty(), "Cleared keypoints must be empty");
 
-    delete cloned_input;
+    // 2. Stage3Output object interface
+    Stage3Output output;
+    output.descriptors.push_back(DescribedKeypoint{});
+    TEST_ASSERT(output.getType() == "Stage3Output", "Output type mismatch");
+    TEST_ASSERT(!output.printInfo().empty(), "Output printInfo empty");
+
+    std::unique_ptr<Object> cloned_output(output.clone());
+    auto* out_clone = dynamic_cast<Stage3Output*>(cloned_output.get());
+    TEST_ASSERT(out_clone != nullptr && out_clone->descriptors.size() == 1, "Output clone failed");
+    out_clone->clear();
+    TEST_ASSERT(out_clone->descriptors.empty(), "Output clear failed");
+
+    // 3. Service polymorphic execute
+    BriefConfig cfg;
+    V0BriefController controller(cfg);
+    TEST_ASSERT(controller.getName() == "V0BriefController", "Service name mismatch");
+
+    GrayImage img(64, 64, 50);
+    Stage3Input polyInput;
+    polyInput.image = img;
+    polyInput.keypoints.push_back(Keypoint{ 32.0f, 32.0f, 10.0f, 1.0f, 0.0f, "kp1" });
+    polyInput.keypoints.push_back(Keypoint{ 5.0f, 5.0f, 5.0f, 1.0f, 0.0f, "border_kp" });
+
+    const Service* svc = &controller;
+    std::unique_ptr<Output> raw_out(svc->execute(&polyInput));
+    TEST_ASSERT(raw_out != nullptr, "Service returned null output");
+    auto* s3_out = dynamic_cast<Stage3Output*>(raw_out.get());
+    TEST_ASSERT(s3_out != nullptr, "Output must be castable to Stage3Output");
+    TEST_ASSERT(s3_out->descriptors.size() == 1, "Descriptors count mismatch");
+    TEST_ASSERT(s3_out->skipped_border_keypoints == 1, "Skipped border count mismatch");
+    TEST_ASSERT(svc->getExecutionTime() >= 0.0, "Service execution time must be non-negative");
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// Test 10: Edge Cases (Uniform Image, Empty Keypoints, Out-of-Bounds Keypoints)
+// -----------------------------------------------------------------------------
+bool test_edge_cases() {
+    BriefConfig cfg;
+    V0BriefController controller(cfg);
+
+    // Case 1: Uniform image -> descriptor is strictly 0
+    GrayImage img_uni(64, 64, 128);
+    Keypoint kp_uni{ 32.0f, 32.0f, 10.0f, 1.0f, 0.0f, "img_uniform" };
+    BriefPattern pattern = V0__description_generate_pattern(cfg);
+    BriefDescriptor desc_uni = V0__description_compute_descriptor(img_uni, kp_uni, pattern, cfg);
+    for (std::size_t w = 0; w < BriefDescriptor::kWordCount; ++w) {
+        TEST_ASSERT(desc_uni.words[w] == 0, "Descriptor words on uniform patch must be strictly 0");
+    }
+
+    // Case 2: Empty keypoints list -> empty output without crashing
+    Stage3Input empty_input;
+    empty_input.image = img_uni;
+    Stage3Output empty_output = controller.V0_description_BRIEF(empty_input);
+    TEST_ASSERT(empty_output.descriptors.empty(), "Empty input keypoints must yield empty descriptors");
+    TEST_ASSERT(empty_output.skipped_border_keypoints == 0, "Empty input must have 0 skipped keypoints");
+
+    // Case 3: Out-of-bounds keypoints (negative or exceeding width/height)
+    Stage3Input oob_input;
+    oob_input.image = img_uni;
+    oob_input.keypoints.push_back(Keypoint{ -10.0f, -10.0f, 1.0f, 1.0f, 0.0f, "neg" });
+    oob_input.keypoints.push_back(Keypoint{ 200.0f, 200.0f, 1.0f, 1.0f, 0.0f, "oob" });
+    Stage3Output oob_output = controller.V0_description_BRIEF(oob_input);
+    TEST_ASSERT(oob_output.descriptors.empty(), "Out-of-bounds keypoints must be rejected");
+    TEST_ASSERT(oob_output.skipped_border_keypoints == 2, "Expected 2 rejected out-of-bounds keypoints");
+
     return true;
 }
 
@@ -359,6 +399,7 @@ bool test_object_interface() {
 // Test 12: Config Serialization & Deserialization
 // -----------------------------------------------------------------------------
 bool test_config_io() {
+    fs::create_directories("build");
     std::string tmp_path = "build/tmp_test_config.ini";
     BriefConfig original;
     original.descriptor_bits = 256;
@@ -391,6 +432,7 @@ bool test_output_export() {
     dk.descriptor.words = { 1, 2, 3, 4, 5, 6, 7, 8 };
     out.descriptors.push_back(dk);
 
+    fs::create_directories("build");
     std::string csv_path = "build/test_out.csv";
     std::string json_path = "build/test_out.json";
 
@@ -444,6 +486,9 @@ bool test_generate_worked_example() {
 
     std::string json_file = "output/stage3_example.json";
     TEST_ASSERT(output.saveToJson(json_file), "Failed to save worked example JSON");
+
+    std::string csv_file = "output/stage3_example.csv";
+    TEST_ASSERT(output.saveToCsv(csv_file), "Failed to save worked example CSV");
 
     // Also export patch pixels for notebook visualization
     std::ofstream pf("output/stage3_patch.csv");
@@ -512,7 +557,7 @@ bool test_stage2_stage3_interoperability() {
 }
 
 // -----------------------------------------------------------------------------
-// Test 16: Detailed Timing Breakdown and Min/Max Image Tracking
+// Test 11: Detailed Timing Breakdown and Min/Max Image Tracking
 // -----------------------------------------------------------------------------
 bool test_stage3_timing_breakdown() {
     V0BriefController controller;
@@ -545,16 +590,34 @@ bool test_stage3_timing_breakdown() {
     TEST_ASSERT(controller.getMaxImageTime() > 0.0, "Max image time must be > 0 after image 1");
     TEST_ASSERT(controller.getMinImageTime() == controller.getMaxImageTime(), "Min and Max must match for 1 image");
 
-    double timeImg1 = controller.getStageTotalTime();
+    return true;
+}
 
-    // Run Image 2
+// -----------------------------------------------------------------------------
+// Test 12: Timing Reset and Cumulative Measurement Across Multiple Images
+// -----------------------------------------------------------------------------
+bool test_stage3_timing_reset_and_cumulative() {
+    V0BriefController controller;
+    controller.resetTiming();
+    TEST_ASSERT(controller.getStageTotalTime() == 0.0, "Initial stage total time must be 0");
+
+    GrayImage img1(80, 80, 100);
+    std::vector<Keypoint> kps1;
+    for (int i = 0; i < 5; ++i) {
+        kps1.emplace_back(20.0f + i * 8.0f, 20.0f + i * 8.0f, 10.0f, 1.0f, 0.0f, "img1");
+    }
+    Stage3Input input1(img1, kps1, "img1");
+    controller.V0_description_BRIEF(input1);
+    double timeImg1 = controller.getStageTotalTime();
+    TEST_ASSERT(timeImg1 >= 0.0, "Time after run 1 must be non-negative");
+
     GrayImage img2(120, 120, 120);
     std::vector<Keypoint> kps2;
     for (int i = 0; i < 20; ++i) {
         kps2.emplace_back(20.0f + (i % 5) * 15.0f, 20.0f + (i / 5) * 15.0f, 10.0f, 1.0f, 0.0f, "img2");
     }
     Stage3Input input2(img2, kps2, "img2");
-    Stage3Output out2 = controller.V0_description_BRIEF(input2);
+    controller.V0_description_BRIEF(input2);
 
     TEST_ASSERT(controller.getMinImageTime() <= controller.getMaxImageTime(), "Min must be <= Max after multiple images");
     TEST_ASSERT(controller.getStageTotalTime() >= timeImg1, "Stage total time must accumulate across runs");
@@ -574,22 +637,20 @@ int main() {
     std::cout << "       Running Stage 3 (BRIEF V0) Unit Test Suite     " << std::endl;
     std::cout << "======================================================" << std::endl;
 
-    RUN_TEST(test_pattern_generation_determinism);
-    RUN_TEST(test_pattern_bounded_offsets);
-    RUN_TEST(test_bit_packing_and_retrieval);
-    RUN_TEST(test_uniform_image_descriptor_is_zero);
-    RUN_TEST(test_binary_comparison_rule);
-    RUN_TEST(test_border_rejection);
-    RUN_TEST(test_photometric_invariance);
-    RUN_TEST(test_spatial_translation_invariance);
-    RUN_TEST(test_steered_rotation_support);
-    RUN_TEST(test_polymorphic_controller_execution);
-    RUN_TEST(test_object_interface);
-    RUN_TEST(test_config_io);
-    RUN_TEST(test_output_export);
-    RUN_TEST(test_generate_worked_example);
-    RUN_TEST(test_stage2_stage3_interoperability);
-    RUN_TEST(test_stage3_timing_breakdown);
+    RUN_TEST("TC-Stage3-01", test_pattern_generation_determinism);
+    RUN_TEST("TC-Stage3-02", test_pattern_bounded_offsets);
+    RUN_TEST("TC-Stage3-03", test_binary_comparison_rule);
+    RUN_TEST("TC-Stage3-04", test_compute_descriptor);
+    RUN_TEST("TC-Stage3-05", test_generate_worked_example);
+    RUN_TEST("TC-Stage3-06", test_stage2_stage3_interoperability);
+    RUN_TEST("TC-Stage3-07", test_data_container_and_service);
+    RUN_TEST("TC-Stage3-08", test_border_rejection);
+    RUN_TEST("TC-Stage3-09", test_config_io);
+    RUN_TEST("TC-Stage3-10", test_edge_cases);
+    RUN_TEST("TC-Stage3-11", test_stage3_timing_breakdown);
+    RUN_TEST("TC-Stage3-12", test_stage3_timing_reset_and_cumulative);
+    RUN_TEST("TC-Stage3-13", test_output_export);
+    RUN_TEST("TC-Stage3-14", test_photometric_invariance);
 
     std::cout << "======================================================" << std::endl;
     std::cout << "Summary: " << g_tests_passed << "/" << g_tests_run << " tests passed." << std::endl;

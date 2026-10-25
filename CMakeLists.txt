@@ -104,7 +104,12 @@ add_library(stage3_description STATIC
 )
 target_link_libraries(stage3_description PUBLIC stage2_keypoint_detection)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage3.cpp")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_stage3.cpp")
+    add_executable(test_stage3
+        tests/stage3/test_stage3.cpp
+    )
+    target_link_libraries(test_stage3 PRIVATE stage3_description)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage3.cpp")
     add_executable(test_stage3
         tests/test_stage3.cpp
     )
@@ -120,7 +125,12 @@ add_library(stage4_matching STATIC
 )
 target_link_libraries(stage4_matching PUBLIC stage3_description)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage4.cpp")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_stage4.cpp")
+    add_executable(test_stage4
+        tests/stage4/test_stage4.cpp
+    )
+    target_link_libraries(test_stage4 PRIVATE stage4_matching)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage4.cpp")
     add_executable(test_stage4
         tests/test_stage4.cpp
     )
@@ -128,7 +138,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage4.cpp")
 endif()
 
 # Executable demo Stage 4 (Matching)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage4.cpp")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/demo_stage4.cpp")
+    add_executable(demo_stage4
+        tests/stage4/demo_stage4.cpp
+    )
+    target_link_libraries(demo_stage4 PRIVATE stage4_matching)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage4.cpp")
     add_executable(demo_stage4
         tests/demo_stage4.cpp
     )
