@@ -20,6 +20,13 @@ double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Loại sai số vài ULP gần số nguyên trước floor/ceil, giữ nguyên phần lẻ thực.
+double snapNearInteger(double value) {
+    const double nearest = std::round(value);
+    const double tolerance = 16 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(value));
+    return std::abs(value - nearest) <= tolerance ? nearest : value;
+}
+
 // Kiểm tra cả kích thước khai báo lẫn từng hàng bộ đệm trước khi truy cập pixel.
 void validateImage(const ColorImage& image) {
     if (image.width <= 0 || image.height <= 0 || image.channels != 3 ||
@@ -179,10 +186,10 @@ Stage6Output V0__warping_blending_warp(
     }
 
     // Bước 4: Làm tròn ra ngoài theo tâm pixel và kiểm tra giới hạn kích thước.
-    min_x = std::floor(min_x);
-    min_y = std::floor(min_y);
-    const double width = std::ceil(max_x) - min_x + 1;
-    const double height = std::ceil(max_y) - min_y + 1;
+    min_x = std::floor(snapNearInteger(min_x));
+    min_y = std::floor(snapNearInteger(min_y));
+    const double width = std::ceil(snapNearInteger(max_x)) - min_x + 1;
+    const double height = std::ceil(snapNearInteger(max_y)) - min_y + 1;
     const double int_max = std::numeric_limits<int>::max();
     if (min_x < -int_max || min_y < -int_max || width > int_max / 3 || height > int_max ||
         width * height > static_cast<double>(config.max_canvas_pixels)) {
