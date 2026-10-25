@@ -20,23 +20,32 @@ Tài liệu chi tiết về thiết kế, cơ sở toán học và hướng dẫ
 Ma trận Homography $H$ có kích thước $3 \times 3$ với 9 phần tử. Tuy nhiên, vì tọa độ đồng nhất (homogeneous coordinates) chỉ xác định sai khác một thừa số tỉ lệ ($p_A \sim H p_B$), ma trận $H$ chỉ có **8 bậc tự do (Degrees of Freedom - DOF)**.
 Trong các bài toán ghép ảnh camera xoay quanh tâm phối cảnh, $h_{22} \ne 0$. Ta chuẩn hóa $h_{22} = 1.0$.
 
-### 2.2. Thuật toán Direct Linear Transformation (4-Point DLT)
-Mỗi cặp điểm tương ứng $p_{B} = (x, y)$ và $p_{A} = (u, v)$ thiết lập 2 phương trình đại số tuyến tính:
-$$u = \frac{h_{00} x + h_{01} y + h_{02}}{h_{20} x + h_{21} y + 1.0}, \quad v = \frac{h_{10} x + h_{11} y + h_{12}}{h_{20} x + h_{21} y + 1.0}$$
+### 2.2. Thuật toán Normalized Direct Linear Transformation (Normalized 4-Point DLT)
 
-Nhân chéo và chuyển vế:
-$$\begin{aligned}
-h_{00} x + h_{01} y + h_{02} - u x h_{20} - u y h_{21} &= u \\
-h_{10} x + h_{11} y + h_{12} - v x h_{20} - v y h_{21} &= v
-\end{aligned}$$
+Nhằm tránh hiện tượng ma trận bị xấu số (ill-conditioned matrix với $\kappa(M) \gg 10^7$) khi làm việc với ảnh độ phân giải lớn (Full HD / 4K), thuật toán áp dụng phương pháp **Chuẩn hóa tọa độ đẳng hướng (Hartley & Zisserman)** trước khi giải hệ phương trình:
 
-Với **4 cặp điểm** (không có 3 điểm nào thẳng hàng), ta thu được hệ 8 phương trình đại số tuyến tính với 8 ẩn số:
-$$M \cdot \mathbf{h} = \mathbf{b}$$
-trong đó:
-- $\mathbf{h} = [h_{00}, h_{01}, h_{02}, h_{10}, h_{11}, h_{12}, h_{20}, h_{21}]^T \in \mathbb{R}^8$
-- $M \in \mathbb{R}^{8 \times 8}$ và $\mathbf{b} \in \mathbb{R}^8$.
+1. **Chuẩn hóa tọa độ (Isotropic Normalization)**:
+   - Với 4 điểm ở mỗi ảnh, tính trọng tâm $(\bar{x}, \bar{y})$ và khoảng cách trung bình $d_{\text{avg}}$ đến trọng tâm.
+   - Co tỉ lệ sao cho khoảng cách trung bình bằng $\sqrt{2}$:
+     $$s = \frac{\sqrt{2}}{\frac{1}{4}\sum_{i=0}^3 \sqrt{(x_i - \bar{x})^2 + (y_i - \bar{y})^2}}$$
+   - Ma trận chuẩn hóa $T$ và ma trận nghịch đảo $T^{-1}$:
+     $$T = \begin{bmatrix} s & 0 & -s\bar{x} \\ 0 & s & -s\bar{y} \\ 0 & 0 & 1 \end{bmatrix}, \quad T^{-1} = \begin{bmatrix} 1/s & 0 & \bar{x} \\ 0 & 1/s & \bar{y} \\ 0 & 0 & 1 \end{bmatrix}$$
+   - Tọa độ sau chuẩn hóa: $\tilde{p}_B = T_B p_B$ và $\tilde{p}_A = T_A p_A$.
 
-Hệ phương trình này được giải chính xác và nhanh chóng bằng phương pháp **Khử Gauss với phần tử chọn trục từng phần (Gaussian Elimination with Partial Pivoting)** với độ phức tạp cực nhỏ ($< 300$ phép tính FLOPs).
+2. **Thiết lập hệ phương trình DLT trên tọa độ chuẩn hóa**:
+   Mỗi cặp điểm tương ứng $\tilde{p}_{B} = (\tilde{x}, \tilde{y})$ và $\tilde{p}_{A} = (\tilde{u}, \tilde{v})$ thiết lập 2 phương trình đại số tuyến tính:
+   $$\begin{aligned}
+   \tilde{h}_{00} \tilde{x} + \tilde{h}_{01} \tilde{y} + \tilde{h}_{02} - \tilde{u} \tilde{x} \tilde{h}_{20} - \tilde{u} \tilde{y} \tilde{h}_{21} &= \tilde{u} \\
+   \tilde{h}_{10} \tilde{x} + \tilde{h}_{11} \tilde{y} + \tilde{h}_{12} - \tilde{v} \tilde{x} \tilde{h}_{20} - \tilde{v} \tilde{y} \tilde{h}_{21} &= \tilde{v}
+   \end{aligned}$$
+
+   Với 4 cặp điểm, ta giải hệ $8 \times 8$:
+   $$M \cdot \tilde{\mathbf{h}} = \mathbf{b}$$
+   bằng phương pháp **Khử Gauss với phần tử chọn trục từng phần (Gaussian Elimination with Partial Pivoting)**. Nhờ chuẩn hóa tọa độ, số điều kiện $\kappa(M) \approx 1 - 5$, loại bỏ hoàn toàn trôi số dấu chấm động.
+
+3. **Khôi phục ma trận gốc (Denormalization)**:
+   $$H = T_A^{-1} \cdot \tilde{H} \cdot T_B$$
+   sau đó chuẩn hóa ma trận để $h_{22} = 1.0$.
 
 ### 2.3. Kiểm tra tính suy biến (Collinearity Check)
 Nếu có bất kỳ 3 điểm nào trong số 4 điểm lấy mẫu nằm trên cùng một đường thẳng (collinear), ma trận $M$ sẽ bị suy biến ($\det(M) \approx 0$).

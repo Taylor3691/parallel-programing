@@ -133,7 +133,22 @@ struct HomographyMatrix {
     }
 
     /**
-     * @brief Chuẩn hóa ma trận sao cho phần tử data[8] (h22) bằng 1.0 (nếu khác 0).
+     * @brief 3x3 matrix multiplication: C = A * B.
+     */
+    HomographyMatrix operator*(const HomographyMatrix& other) const {
+        HomographyMatrix res;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                res.at(r, c) = at(r, 0) * other.at(0, c) +
+                               at(r, 1) * other.at(1, c) +
+                               at(r, 2) * other.at(2, c);
+            }
+        }
+        return res;
+    }
+
+    /**
+     * @brief Normalize matrix so that data[8] (h22) is equal to 1.0 (if non-zero).
      */
     void normalize() {
         if (std::abs(data[8]) > 1e-12) {
@@ -349,13 +364,22 @@ bool V0__homography_check_subset_collinear(
 );
 
 /**
- * @brief Bước 4: Giải hệ phương trình tuyến tính 4 điểm DLT (Direct Linear Transformation) kích thước 8x8.
- * Hệ phương trình thiết lập với chuẩn hóa h22 = 1.0, giải bằng phương pháp khử Gauss có chọn phần tử trội từng phần (partial pivoting).
+ * @brief Compute isotropic Hartley normalization matrix T and its inverse for 4 points.
+ * Centers the points at their centroid and scales coordinates so average distance to centroid is sqrt(2).
  *
- * @param correspondences Danh sách các cặp điểm tương ứng
- * @param indices Mảng 4 chỉ số điểm dùng để giải DLT
- * @param out_H Tham chiếu nhận ma trận Homography 3x3 kết quả
- * @return true nếu giải hệ thành công, false nếu hệ suy biến hoặc vô nghiệm
+ * @param pts 4 input points
+ * @param out_T Output 3x3 normalization matrix T
+ * @param out_inv_T Output 3x3 inverse normalization matrix T^-1
+ * @return true if valid, false if points are coincident
+ */
+bool V0__homography_compute_normalization_matrix(
+    const std::array<Point2D, 4>& pts,
+    HomographyMatrix& out_T,
+    HomographyMatrix& out_inv_T
+);
+
+/**
+ * @brief Step 4: Solve 4-point Normalized DLT linear system via Gaussian elimination with partial pivoting.
  */
 bool V0__homography_solve_4pt_dlt(
     const std::vector<PointCorrespondence>& correspondences,
