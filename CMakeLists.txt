@@ -29,8 +29,11 @@ endif()
 
 # Thư mục include header
 include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/base
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing
     ${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection
@@ -148,7 +151,40 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
     target_link_libraries(test_stage5 PRIVATE stage5_homography)
 endif()
 
-# Stage 6: Warping và feather blending trên CPU đơn luồng
+# ==============================================================================
+# Unified CLI & Benchmark Executable: stitch
+# ==============================================================================
+add_executable(stitch
+    src/main.cpp
+    src/pipeline/v0_pipeline_runner.cpp
+    src/benchmark/benchmark_harness.cpp
+)
+target_link_libraries(stitch PRIVATE
+    stage5_homography
+    stage4_matching
+    stage3_description
+    stage2_keypoint_detection
+    stage1_preprocessing
+    image_base
+)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
+    add_executable(test_benchmark
+        tests/test_benchmark.cpp
+        src/pipeline/v0_pipeline_runner.cpp
+        src/benchmark/benchmark_harness.cpp
+    )
+    target_link_libraries(test_benchmark PRIVATE
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+endif()
+
+# Stage 6: Warping và feather blending V0
 add_library(stage6_warping_blending STATIC
     src/6-warping-blending/V0-data.cpp
     src/6-warping-blending/V0-warping.cpp
@@ -157,14 +193,29 @@ add_library(stage6_warping_blending STATIC
 )
 target_link_libraries(stage6_warping_blending PUBLIC stage5_homography)
 
-# Executable kiểm thử tính đúng đắn và giao diện Stage 6
-add_executable(test_stage6 tests/test_stage6.cpp)
-target_link_libraries(test_stage6 PRIVATE stage6_warping_blending)
-
-# Executable demo nối pipeline Stage 1 đến Stage 6 và xuất panorama
 add_executable(demo_stage6 tests/demo_stage6.cpp)
 target_link_libraries(demo_stage6 PRIVATE stage6_warping_blending)
 
-# Đăng ký bộ kiểm thử Stage 6 với CTest
+# Bộ kiểm thử cũ được giữ nguyên source và target.
+add_executable(test_stage6 tests/test_stage6.cpp)
+target_link_libraries(test_stage6 PRIVATE stage6_warping_blending)
+
+# Bộ kiểm thử riêng theo master test plan Stage 5 và Stage 6.
+add_executable(test_stage5_master tests/stage5/test_stage5_master.cpp)
+target_link_libraries(test_stage5_master PRIVATE stage5_homography)
+
+add_executable(test_stage6_master tests/stage6/test_stage6_master.cpp)
+target_link_libraries(test_stage6_master PRIVATE stage6_warping_blending)
+
 enable_testing()
-add_test(NAME stage6 COMMAND test_stage6)
+foreach(case_id RANGE 1 16)
+    add_test(NAME stage5_master_${case_id}
+        COMMAND test_stage5_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage5/${case_id})
+    set_tests_properties(stage5_master_${case_id} PROPERTIES TIMEOUT 30)
+endforeach()
+
+foreach(case_id RANGE 1 13)
+    add_test(NAME stage6_master_${case_id}
+        COMMAND test_stage6_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage6/${case_id})
+    set_tests_properties(stage6_master_${case_id} PROPERTIES TIMEOUT 30)
+endforeach()

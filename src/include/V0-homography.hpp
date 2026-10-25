@@ -519,7 +519,10 @@ public:
      * @brief Cập nhật cấu hình tham số mới cho controller.
      * @param config Cấu hình tham số mới
      */
-    void setConfig(const HomographyConfig& config) { config_ = config; }
+    void setConfig(const HomographyConfig& config) {
+        validateConfig(config);
+        config_ = config;
+    }
 
     /**
      * @brief Lấy chi tiết thông tin đo thời gian của tất cả các bước trong lần chạy gần nhất.
@@ -561,6 +564,7 @@ private:
     mutable Stage5Timing timing_;           ///< Thông số đo thời gian của lần thực thi gần nhất
     mutable double execution_time_ms_ = 0.0;///< Tổng thời gian thực thi dịch vụ (ms)
 
+    void validateConfig(const HomographyConfig& config) const;
     void validateConfig() const;
     void validateInput(const Stage5Input& input) const;
 };

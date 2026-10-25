@@ -1,14 +1,108 @@
-#include "V0-BRIEF.hpp"
-
+#include "benchmark/cli_options.hpp"
+#include "pipeline/v0_pipeline_runner.hpp"
+#include "benchmark/benchmark_harness.hpp"
 
 #include <iostream>
+#include <chrono>
+#include <memory>
+#include <iomanip>
 
 int main(int argc, char** argv) {
-    std::cout << "Image Stitching Pipeline - Stage 3 (BRIEF Description V0)" << std::endl;
-    std::string config_path = (argc > 1) ? argv[1] : "configs/stage3.ini";
-    BriefConfig config = load_brief_config(config_path);
-    std::cout << "Loaded config: descriptor_bits=" << config.descriptor_bits
-              << ", patch_radius=" << config.patch_radius
-              << ", pattern_seed=0x" << std::hex << config.pattern_seed << std::dec << std::endl;
+    auto wall_clock_start = std::chrono::high_resolution_clock::now();
+
+    // 1. Parse command line arguments
+    CliOptions options;
+    std::string parse_error;
+    if (!CliOptions::parse(argc, argv, options, parse_error)) {
+        std::cerr << "Error: " << parse_error << "\n\n";
+        CliOptions::printUsage(std::cerr);
+        return 1;
+    }
+
+    if (options.help_requested) {
+        CliOptions::printUsage(std::cout);
+        return 0;
+    }
+
+    // 2. Select and instantiate the requested pipeline version
+    std::unique_ptr<IPipelineRunner> runner;
+    if (options.version == 0) {
+        runner = std::make_unique<V0PipelineRunner>();
+    }
+    else if (options.version == 1) {
+        std::cerr << "Error: Version 1 (Basic CUDA) is not yet implemented.\n"
+                  << "Currently supported versions:\n"
+                  << "  --version 0: Sequential CPU Reference\n";
+        return 1;
+    }
+    else {
+        std::cerr << "Error: Version " << options.version << " is not supported.\n"
+                  << "Currently supported versions:\n"
+                  << "  --version 0: Sequential CPU Reference\n";
+        return 1;
+    }
+
+    std::cout << "========================================================================\n"
+              << " Initializing Stitching Benchmark\n"
+              << " Version: " << runner->getVersionName() << "\n"
+              << " Repetitions: " << options.runs << "\n"
+              << "========================================================================\n";
+
+    // 3. Image loading (Disk I/O timed separately, strictly excluded from pipeline processing)
+    std::cout << "[I/O] Loading input images from disk...\n";
+    auto read_start = std::chrono::high_resolution_clock::now();
+    ColorImage imgA(options.left_image_path);
+    ColorImage imgB(options.right_image_path);
+    auto read_end = std::chrono::high_resolution_clock::now();
+    double io_read_ms = std::chrono::duration<double, std::milli>(read_end - read_start).count();
+
+    if (imgA.empty()) {
+        std::cerr << "Error: Failed to load left image from '" << options.left_image_path << "'.\n";
+        return 1;
+    }
+    if (imgB.empty()) {
+        std::cerr << "Error: Failed to load right image from '" << options.right_image_path << "'.\n";
+        return 1;
+    }
+
+    std::cout << "[I/O] Left image  (A): " << imgA.getWidth() << "x" << imgA.getHeight() << "\n"
+              << "[I/O] Right image (B): " << imgB.getWidth() << "x" << imgB.getHeight() << "\n"
+              << "[I/O] Image read time: " << std::fixed << std::setprecision(2) << io_read_ms << " ms\n\n";
+
+    // 4. Run benchmark harness (1 warmup + N repetitions)
+    ColorImage outputPanorama;
+    BenchmarkStats stats;
+    try {
+        stats = BenchmarkHarness::execute(*runner, imgA, imgB, options.runs, outputPanorama);
+    }
+    catch (const std::exception& e) {
+        std::cerr << "\nBenchmark execution failed: " << e.what() << "\n";
+        return 1;
+    }
+
+    // 5. Image saving (Disk I/O timed separately, strictly excluded from pipeline processing)
+    std::cout << "\n[I/O] Saving output image to: " << options.output_image_path << "...\n";
+    auto write_start = std::chrono::high_resolution_clock::now();
+    bool save_ok = outputPanorama.save(options.output_image_path);
+    auto write_end = std::chrono::high_resolution_clock::now();
+    double io_write_ms = std::chrono::duration<double, std::milli>(write_end - write_start).count();
+
+    if (!save_ok) {
+        std::cerr << "Warning: Failed to save output image to '" << options.output_image_path << "'.\n";
+    }
+    else {
+        std::cout << "[I/O] Output image saved successfully ("
+                  << std::fixed << std::setprecision(2) << io_write_ms << " ms).\n";
+    }
+
+    // 6. Record overall wall clock time
+    auto wall_clock_end = std::chrono::high_resolution_clock::now();
+    stats.io_read_ms = io_read_ms;
+    stats.io_write_ms = io_write_ms;
+    stats.end_to_end_ms = std::chrono::duration<double, std::milli>(wall_clock_end - wall_clock_start).count();
+
+    // 7. Print formatted summary report
+    BenchmarkHarness::printReport(std::cout, options, *runner, imgA, imgB, stats);
+
     return 0;
 }
