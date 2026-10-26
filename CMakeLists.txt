@@ -240,29 +240,43 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
     )
 endif()
 
-add_executable(demo_stage6 tests/demo_stage6.cpp)
-target_link_libraries(demo_stage6 PRIVATE stage6_warping_blending)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage6.cpp")
+    add_executable(demo_stage6 tests/demo_stage6.cpp)
+    target_link_libraries(demo_stage6 PRIVATE stage6_warping_blending)
+endif()
 
 # Bộ kiểm thử cũ được giữ nguyên source và target.
-add_executable(test_stage6 tests/test_stage6.cpp)
-target_link_libraries(test_stage6 PRIVATE stage6_warping_blending)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage6.cpp")
+    add_executable(test_stage6 tests/test_stage6.cpp)
+    target_link_libraries(test_stage6 PRIVATE stage6_warping_blending)
+endif()
 
 # Bộ kiểm thử riêng theo master test plan Stage 5 và Stage 6.
-add_executable(test_stage5_master tests/stage5/test_stage5_master.cpp)
-target_link_libraries(test_stage5_master PRIVATE stage5_homography)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage5/test_stage5_master.cpp")
+    add_executable(test_stage5_master tests/stage5/test_stage5_master.cpp)
+    target_link_libraries(test_stage5_master PRIVATE stage5_homography)
+endif()
 
-add_executable(test_stage6_master tests/stage6/test_stage6_master.cpp)
-target_link_libraries(test_stage6_master PRIVATE stage6_warping_blending)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test_stage6_master.cpp")
+    add_executable(test_stage6_master tests/stage6/test_stage6_master.cpp)
+    target_link_libraries(test_stage6_master PRIVATE stage6_warping_blending)
+endif()
 
-enable_testing()
-foreach(case_id RANGE 1 16)
-    add_test(NAME stage5_master_${case_id}
-        COMMAND test_stage5_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage5/${case_id})
-    set_tests_properties(stage5_master_${case_id} PROPERTIES TIMEOUT 30)
-endforeach()
+if(TARGET test_stage5_master OR TARGET test_stage6_master)
+    enable_testing()
+    if(TARGET test_stage5_master)
+        foreach(case_id RANGE 1 16)
+            add_test(NAME stage5_master_${case_id}
+                COMMAND test_stage5_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage5/${case_id})
+            set_tests_properties(stage5_master_${case_id} PROPERTIES TIMEOUT 30)
+        endforeach()
+    endif()
 
-foreach(case_id RANGE 1 13)
-    add_test(NAME stage6_master_${case_id}
-        COMMAND test_stage6_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage6/${case_id})
-    set_tests_properties(stage6_master_${case_id} PROPERTIES TIMEOUT 30)
-endforeach()
+    if(TARGET test_stage6_master)
+        foreach(case_id RANGE 1 13)
+            add_test(NAME stage6_master_${case_id}
+                COMMAND test_stage6_master ${case_id} ${CMAKE_BINARY_DIR}/test-output/stage6/${case_id})
+            set_tests_properties(stage6_master_${case_id} PROPERTIES TIMEOUT 30)
+        endforeach()
+    endif()
+endif()
