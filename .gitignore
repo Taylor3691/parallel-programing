@@ -13,3 +13,4 @@ __pycache__/
 .ipynb_checkpoints/
 output/stage1/full/
 output/stage1/sweep/
+*.exe

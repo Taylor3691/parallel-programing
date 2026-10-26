@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <iomanip>
 
@@ -95,11 +96,15 @@ int main(int argc, char** argv) {
                   << std::fixed << std::setprecision(2) << io_write_ms << " ms).\n";
     }
 
-    // 6. Record overall wall clock time
+    // 6. Record overall wall clock time and export JSON timing report next to output image
     auto wall_clock_end = std::chrono::high_resolution_clock::now();
     stats.io_read_ms = io_read_ms;
     stats.io_write_ms = io_write_ms;
     stats.end_to_end_ms = std::chrono::duration<double, std::milli>(wall_clock_end - wall_clock_start).count();
+
+    std::filesystem::path json_path(options.output_image_path);
+    json_path.replace_extension(".json");
+    BenchmarkHarness::writeJson(json_path.string(), options, *runner, imgA, imgB, outputPanorama, stats);
 
     // 7. Print formatted summary report
     BenchmarkHarness::printReport(std::cout, options, *runner, imgA, imgB, stats);

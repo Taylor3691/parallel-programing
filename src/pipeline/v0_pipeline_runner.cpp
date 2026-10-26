@@ -26,7 +26,7 @@ V0PipelineRunner::V0PipelineRunner() {
     m_homoConfig.seed = 42;
 
     // Stage 6: Warping & Blending configuration
-    m_warpConfig.max_canvas_pixels = 32000000;
+    m_warpConfig.max_canvas_pixels = 200000000ULL;
 }
 
 PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage& imgB) {
@@ -43,6 +43,8 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         Stage1Output s1B = prepCtrl.V0_grayscaleThenBlur(Stage1Input(imgB, "B"));
         auto s1_end = std::chrono::high_resolution_clock::now();
         result.timings.stage1_prep_ms = std::chrono::duration<double, std::milli>(s1_end - s1_start).count();
+        result.timings.s1_grayscale_ms = prepCtrl.getTiming().grayscale_time_ms;
+        result.timings.s1_blur_ms = prepCtrl.getTiming().blur_time_ms;
 
         // ---------------------------------------------------------------------
         // Stage 2: Keypoint Detection (FAST on Image A and B)
@@ -53,6 +55,14 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         Stage2Output s2B = fastCtrl.V0_keypoint_detection_FAST(Stage2Input(s1B));
         auto s2_end = std::chrono::high_resolution_clock::now();
         result.timings.stage2_fast_ms = std::chrono::duration<double, std::milli>(s2_end - s2_start).count();
+        {
+            const FASTTiming& t = fastCtrl.getTiming();
+            result.timings.s2_candidate_filter_ms = t.candidate_filter_time_ms;
+            result.timings.s2_circle_test_ms = t.circle_test_time_ms;
+            result.timings.s2_score_ms = t.score_calculation_time_ms;
+            result.timings.s2_nms_ms = t.nms_time_ms;
+            result.timings.s2_topk_ms = t.topk_selection_time_ms;
+        }
 
         result.keypoints_left = s2A.getKeypointCount();
         result.keypoints_right = s2B.getKeypointCount();
@@ -66,6 +76,12 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         Stage3Output s3B = briefCtrl.V0_description_BRIEF(Stage3Input(s2B));
         auto s3_end = std::chrono::high_resolution_clock::now();
         result.timings.stage3_brief_ms = std::chrono::duration<double, std::milli>(s3_end - s3_start).count();
+        {
+            const Stage3Timing& t = briefCtrl.getTiming();
+            result.timings.s3_pattern_ms = t.pattern_ms;
+            result.timings.s3_border_check_ms = t.border_check_ms;
+            result.timings.s3_descriptor_ms = t.descriptor_ms;
+        }
 
         // ---------------------------------------------------------------------
         // Stage 4: Feature Matching (Brute-Force Hamming + Lowe's Ratio Test)
@@ -76,6 +92,13 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         Stage4Output s4Out = matchCtrl.V0_match(s4In);
         auto s4_end = std::chrono::high_resolution_clock::now();
         result.timings.stage4_matching_ms = std::chrono::duration<double, std::milli>(s4_end - s4_start).count();
+        {
+            const Stage4Timing& t = matchCtrl.getTiming();
+            result.timings.s4_validation_ms = t.validation_ms;
+            result.timings.s4_hamming_ms = t.hamming_ms;
+            result.timings.s4_search_ms = t.search_ms;
+            result.timings.s4_filtering_ms = t.filtering_ms;
+        }
 
         result.raw_matches = s4Out.getMatchCount();
 
@@ -83,13 +106,23 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         // Stage 5: Homography Estimation (RANSAC 4-point DLT)
         // ---------------------------------------------------------------------
         auto s5_start = std::chrono::high_resolution_clock::now();
-        V0HomographyController homoCtrl(m_homoConfig);
+        HomographyConfig homoCfg = m_homoConfig;
+        homoCfg.inlier_threshold = m_homoConfig.inlier_threshold * std::max(1.0, static_cast<double>(imgA.getWidth()) / 1280.0);
+        V0HomographyController homoCtrl(homoCfg);
         Stage5Input s5In(s4In, s4Out);
         Stage5Output s5Out = homoCtrl.V0_estimate_homography(s5In);
         auto s5_end = std::chrono::high_resolution_clock::now();
         result.timings.stage5_homography_ms = std::chrono::duration<double, std::milli>(s5_end - s5_start).count();
+        {
+            const Stage5Timing& t = homoCtrl.getTiming();
+            result.timings.s5_sampling_ms = t.sampling_ms;
+            result.timings.s5_dlt_solve_ms = t.dlt_solve_ms;
+            result.timings.s5_evaluation_ms = t.evaluation_ms;
+        }
 
         result.inliers = s5Out.inlier_count;
+        result.avg_inlier_error = s5Out.avg_inlier_error;
+        result.homography = s5Out.homography.data;
 
         // ---------------------------------------------------------------------
         // Stage 6: Warping & Blending (Inverse Bilinear Warping + Feathering)
@@ -101,6 +134,12 @@ PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage
         result.output_image = s6Out.panorama;
         auto s6_end = std::chrono::high_resolution_clock::now();
         result.timings.stage6_warping_ms = std::chrono::duration<double, std::milli>(s6_end - s6_start).count();
+        {
+            const Stage6Timing& t = warpCtrl.getTiming();
+            result.timings.s6_canvas_ms = t.canvas_ms;
+            result.timings.s6_warping_ms = t.warping_ms;
+            result.timings.s6_blending_ms = t.blending_ms;
+        }
 
         // Total processing time (pure CPU kernel time)
         auto pipeline_end = std::chrono::high_resolution_clock::now();

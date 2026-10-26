@@ -4,6 +4,9 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 
 BenchmarkStats BenchmarkHarness::execute(
     IPipelineRunner& runner,
@@ -42,57 +45,29 @@ BenchmarkStats BenchmarkHarness::execute(
         stats.keypoints_right = runRes.keypoints_right;
         stats.raw_matches = runRes.raw_matches;
         stats.inliers = runRes.inliers;
+        stats.avg_inlier_error = runRes.avg_inlier_error;
+        stats.homography = runRes.homography;
     }
 
-    // 3. Initialize Min stats with high value
-    stats.min.stage1_prep_ms = 1e9;
-    stats.min.stage2_fast_ms = 1e9;
-    stats.min.stage3_brief_ms = 1e9;
-    stats.min.stage4_matching_ms = 1e9;
-    stats.min.stage5_homography_ms = 1e9;
-    stats.min.stage6_warping_ms = 1e9;
-    stats.min.host_device_transfer_ms = 1e9;
-    stats.min.total_kernel_ms = 1e9;
-
-    // Accumulate sums and track min / max
+    // 3. Aggregate avg / min / max over every timing field (stage totals and sub-steps)
+    const auto& fields = stageTimingFields();
+    for (const auto& f : fields) {
+        stats.min.*f.member = 1e18;
+        stats.max.*f.member = 0.0;
+        stats.avg.*f.member = 0.0;
+    }
     for (const auto& t : recordedTimings) {
-        stats.avg.stage1_prep_ms += t.stage1_prep_ms;
-        stats.avg.stage2_fast_ms += t.stage2_fast_ms;
-        stats.avg.stage3_brief_ms += t.stage3_brief_ms;
-        stats.avg.stage4_matching_ms += t.stage4_matching_ms;
-        stats.avg.stage5_homography_ms += t.stage5_homography_ms;
-        stats.avg.stage6_warping_ms += t.stage6_warping_ms;
-        stats.avg.host_device_transfer_ms += t.host_device_transfer_ms;
-        stats.avg.total_kernel_ms += t.total_kernel_ms;
-
-        stats.min.stage1_prep_ms = std::min(stats.min.stage1_prep_ms, t.stage1_prep_ms);
-        stats.min.stage2_fast_ms = std::min(stats.min.stage2_fast_ms, t.stage2_fast_ms);
-        stats.min.stage3_brief_ms = std::min(stats.min.stage3_brief_ms, t.stage3_brief_ms);
-        stats.min.stage4_matching_ms = std::min(stats.min.stage4_matching_ms, t.stage4_matching_ms);
-        stats.min.stage5_homography_ms = std::min(stats.min.stage5_homography_ms, t.stage5_homography_ms);
-        stats.min.stage6_warping_ms = std::min(stats.min.stage6_warping_ms, t.stage6_warping_ms);
-        stats.min.host_device_transfer_ms = std::min(stats.min.host_device_transfer_ms, t.host_device_transfer_ms);
-        stats.min.total_kernel_ms = std::min(stats.min.total_kernel_ms, t.total_kernel_ms);
-
-        stats.max.stage1_prep_ms = std::max(stats.max.stage1_prep_ms, t.stage1_prep_ms);
-        stats.max.stage2_fast_ms = std::max(stats.max.stage2_fast_ms, t.stage2_fast_ms);
-        stats.max.stage3_brief_ms = std::max(stats.max.stage3_brief_ms, t.stage3_brief_ms);
-        stats.max.stage4_matching_ms = std::max(stats.max.stage4_matching_ms, t.stage4_matching_ms);
-        stats.max.stage5_homography_ms = std::max(stats.max.stage5_homography_ms, t.stage5_homography_ms);
-        stats.max.stage6_warping_ms = std::max(stats.max.stage6_warping_ms, t.stage6_warping_ms);
-        stats.max.host_device_transfer_ms = std::max(stats.max.host_device_transfer_ms, t.host_device_transfer_ms);
-        stats.max.total_kernel_ms = std::max(stats.max.total_kernel_ms, t.total_kernel_ms);
+        for (const auto& f : fields) {
+            const double v = t.*f.member;
+            stats.avg.*f.member += v;
+            stats.min.*f.member = std::min(stats.min.*f.member, v);
+            stats.max.*f.member = std::max(stats.max.*f.member, v);
+        }
     }
-
     if (runs > 0) {
-        stats.avg.stage1_prep_ms /= runs;
-        stats.avg.stage2_fast_ms /= runs;
-        stats.avg.stage3_brief_ms /= runs;
-        stats.avg.stage4_matching_ms /= runs;
-        stats.avg.stage5_homography_ms /= runs;
-        stats.avg.stage6_warping_ms /= runs;
-        stats.avg.host_device_transfer_ms /= runs;
-        stats.avg.total_kernel_ms /= runs;
+        for (const auto& f : fields) {
+            stats.avg.*f.member /= runs;
+        }
     }
 
     return stats;
@@ -138,7 +113,7 @@ void BenchmarkHarness::printReport(
        << std::right << std::setw(12) << "Share (%)\n";
     os << line_dash << "\n";
 
-    auto printStageRow = [&](const std::string& name, double avg_ms, double min_ms) {
+    auto printRow = [&](const std::string& name, double avg_ms, double min_ms) {
         double share = (stats.avg.total_kernel_ms > 0.0) ? (100.0 * avg_ms / stats.avg.total_kernel_ms) : 0.0;
         os << std::left  << std::setw(46) << name
            << std::right << std::setw(11) << std::fixed << std::setprecision(2) << avg_ms << " ms"
@@ -146,13 +121,12 @@ void BenchmarkHarness::printReport(
            << std::right << std::setw(11) << std::fixed << std::setprecision(1) << share << " %\n";
     };
 
-    printStageRow("Stage 1: Preprocessing (Grayscale + Blur)", stats.avg.stage1_prep_ms, stats.min.stage1_prep_ms);
-    printStageRow("Stage 2: Keypoint Detection (FAST)", stats.avg.stage2_fast_ms, stats.min.stage2_fast_ms);
-    printStageRow("Stage 3: Feature Description (BRIEF-256)", stats.avg.stage3_brief_ms, stats.min.stage3_brief_ms);
-    printStageRow("Stage 4: Feature Matching (Brute-Force)", stats.avg.stage4_matching_ms, stats.min.stage4_matching_ms);
-    printStageRow("Stage 5: Homography Estimation (RANSAC DLT)", stats.avg.stage5_homography_ms, stats.min.stage5_homography_ms);
-    printStageRow("Stage 6: Warping & Blending (Feathering)", stats.avg.stage6_warping_ms, stats.min.stage6_warping_ms);
-    printStageRow("Host-Device Transfer (CUDA)", stats.avg.host_device_transfer_ms, stats.min.host_device_transfer_ms);
+    // Stage rows followed by their sub-step rows (taken from each stage's timing struct)
+    for (const auto& f : stageTimingFields()) {
+        if (std::strcmp(f.key, "total_kernel_ms") == 0) continue;
+        std::string name = (f.level == 0) ? std::string(f.label) : std::string("    - ") + f.label;
+        printRow(name, stats.avg.*f.member, stats.min.*f.member);
+    }
 
     os << line_dash << "\n";
     os << std::left  << std::setw(46) << "Total Processing Time (pure compute/kernel):"
@@ -172,4 +146,70 @@ void BenchmarkHarness::printReport(
        << "       (Read + Warmup + " << stats.runs_count << " Runs + Write)\n";
 
     os << line_eq << "\n\n";
+}
+
+namespace {
+std::string jsonEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '\\' || c == '"') out.push_back('\\');
+        out.push_back(c);
+    }
+    return out;
+}
+}  // namespace
+
+bool BenchmarkHarness::writeJson(
+    const std::string& path,
+    const CliOptions& options,
+    const IPipelineRunner& runner,
+    const ColorImage& imgA,
+    const ColorImage& imgB,
+    const ColorImage& panorama,
+    const BenchmarkStats& stats
+) {
+    std::error_code ec;
+    auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+
+    std::ofstream f(path);
+    if (!f) return false;
+
+    const auto& fields = stageTimingFields();
+    auto writeBlock = [&](const char* name, const StageTimings& t, bool last) {
+        f << "  \"" << name << "\": {";
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            f << "\"" << fields[i].key << "\": " << std::fixed << std::setprecision(4) << t.*fields[i].member;
+            if (i + 1 < fields.size()) f << ", ";
+        }
+        f << "}" << (last ? "\n" : ",\n");
+    };
+
+    f << "{\n";
+    f << "  \"version\": " << options.version << ",\n";
+    f << "  \"version_name\": \"" << jsonEscape(runner.getVersionName()) << "\",\n";
+    f << "  \"left_image\": \"" << jsonEscape(options.left_image_path) << "\",\n";
+    f << "  \"right_image\": \"" << jsonEscape(options.right_image_path) << "\",\n";
+    f << "  \"output_image\": \"" << jsonEscape(options.output_image_path) << "\",\n";
+    f << "  \"width\": " << imgA.getWidth() << ", \"height\": " << imgA.getHeight() << ",\n";
+    f << "  \"right_width\": " << imgB.getWidth() << ", \"right_height\": " << imgB.getHeight() << ",\n";
+    f << "  \"panorama_width\": " << panorama.getWidth() << ", \"panorama_height\": " << panorama.getHeight() << ",\n";
+    f << "  \"runs\": " << stats.runs_count << ",\n";
+    f << "  \"keypoints_left\": " << stats.keypoints_left << ", \"keypoints_right\": " << stats.keypoints_right << ",\n";
+    f << "  \"raw_matches\": " << stats.raw_matches << ", \"inliers\": " << stats.inliers
+      << ", \"avg_inlier_error\": " << std::fixed << std::setprecision(4) << stats.avg_inlier_error << ",\n";
+    f << "  \"homography\": [";
+    for (int i = 0; i < 9; ++i) {
+        f << std::fixed << std::setprecision(8) << stats.homography[i] << (i < 8 ? ", " : "");
+    }
+    f << "],\n";
+    f << "  \"io_read_ms\": " << std::fixed << std::setprecision(4) << stats.io_read_ms
+      << ", \"io_write_ms\": " << stats.io_write_ms
+      << ", \"end_to_end_ms\": " << stats.end_to_end_ms << ",\n";
+    writeBlock("avg", stats.avg, false);
+    writeBlock("min", stats.min, false);
+    writeBlock("max", stats.max, true);
+    f << "}\n";
+    return static_cast<bool>(f);
 }

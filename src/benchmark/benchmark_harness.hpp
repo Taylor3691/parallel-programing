@@ -4,6 +4,7 @@
 #include "cli_options.hpp"
 
 #include <iostream>
+#include <string>
 
 /**
  * @class BenchmarkHarness
@@ -31,6 +32,7 @@ public:
 
     /**
      * @brief Print standardized benchmark summary report table to stream.
+     *        Each stage row is followed by its sub-step rows (indented).
      */
     static void printReport(
         std::ostream& os,
@@ -38,6 +40,21 @@ public:
         const IPipelineRunner& runner,
         const ColorImage& imgA,
         const ColorImage& imgB,
+        const BenchmarkStats& stats
+    );
+
+    /**
+     * @brief Export the aggregated statistics (avg/min/max of every timing field,
+     *        telemetry and I/O times) to a JSON file for notebook analysis.
+     * @return true on success
+     */
+    static bool writeJson(
+        const std::string& path,
+        const CliOptions& options,
+        const IPipelineRunner& runner,
+        const ColorImage& imgA,
+        const ColorImage& imgB,
+        const ColorImage& panorama,
         const BenchmarkStats& stats
     );
 };
