@@ -5,12 +5,5 @@ build/
 output/
 report/
 
-
-build/
-.venv/
 __pycache__/
-*.pyc
 .ipynb_checkpoints/
-output/stage1/full/
-output/stage1/sweep/
-*.exe
