@@ -1,0 +1,51 @@
+{
+  "pair_id": "site_01_pair_01",
+  "size": "medium",
+  "category": "challenging",
+  "input_resolution": "1920x1080",
+  "canvas_width": 4086,
+  "canvas_height": 2050,
+  "origin_x": 0,
+  "origin_y": -730,
+  "keypoints_a": 12001,
+  "keypoints_b": 11153,
+  "total_matches": 1075,
+  "inlier_count": 821,
+  "inlier_ratio": 0.763721,
+  "avg_inlier_error": 1.668294,
+  "elapsed_ms": 1399.201,
+  "homography": [
+    [
+      0.4354012050337998,
+      0.06616693343076109,
+      854.9884072274599
+    ],
+    [
+      -0.2213968692394129,
+      0.8264296885160626,
+      101.77793540309177
+    ],
+    [
+      -0.0002904718964186424,
+      -1.0358929313969246e-05,
+      1.0
+    ]
+  ],
+  "translation": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      730.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}

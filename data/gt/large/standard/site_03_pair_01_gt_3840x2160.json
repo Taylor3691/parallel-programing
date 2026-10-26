@@ -1,0 +1,51 @@
+{
+  "pair_id": "site_03_pair_01",
+  "size": "large",
+  "category": "standard",
+  "input_resolution": "3840x2160",
+  "canvas_width": 6794,
+  "canvas_height": 3454,
+  "origin_x": 0,
+  "origin_y": -752,
+  "keypoints_a": 12000,
+  "keypoints_b": 12000,
+  "total_matches": 1524,
+  "inlier_count": 1224,
+  "inlier_ratio": 0.80315,
+  "avg_inlier_error": 3.409169,
+  "elapsed_ms": 3291.608,
+  "homography": [
+    [
+      0.5205171377767783,
+      0.030310808626421607,
+      1473.3283154653793
+    ],
+    [
+      -0.16187211989282288,
+      0.8349924135385363,
+      224.8164913626043
+    ],
+    [
+      -0.00012299234100657453,
+      -3.2738113939837687e-06,
+      1.0
+    ]
+  ],
+  "translation": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      752.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}

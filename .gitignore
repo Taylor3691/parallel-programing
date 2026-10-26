@@ -6,7 +6,6 @@ output/
 report/
 
 
-# Stage 1 generated files
 build/
 .venv/
 __pycache__/
