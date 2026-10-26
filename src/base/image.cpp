@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <system_error>
 
 #if !HAVE_OPENCV
 #ifndef STB_IMAGE_IMPLEMENTATION
@@ -25,6 +27,11 @@
 
 // Hàm phụ trợ tĩnh lưu buffer điểm ảnh ra đĩa (dùng chung cho cả ColorImage và GrayImage)
 static bool saveBufferToDisk(const std::string& outPath, int width, int height, int channels, const uint8_t* buffer) {
+    std::error_code ec;
+    auto parent = std::filesystem::path(outPath).parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+    }
 #if HAVE_OPENCV
     int cvType = (channels == 1) ? CV_8UC1 : CV_8UC3;
     cv::Mat mat(height, width, cvType, const_cast<uint8_t*>(buffer));

@@ -217,6 +217,11 @@ target_link_libraries(stitch PRIVATE
     stage1_preprocessing
     image_base
 )
+add_custom_command(TARGET stitch POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:stitch>
+        ${CMAKE_CURRENT_SOURCE_DIR}/stitch${CMAKE_EXECUTABLE_SUFFIX}
+)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
     add_executable(test_benchmark

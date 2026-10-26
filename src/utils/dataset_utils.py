@@ -291,3 +291,47 @@ def show_pair(data_dir: Path, meta: pd.DataFrame, pair_id: str, size: str = "sma
         notes += f"\n>\n> **Nguy cơ dự kiến:** {row['failure_reason']}"
     display(Markdown(notes))
 
+
+def show_panorama(image_path: str | Path, title: str = "Panorama V0 (Sequential CPU)") -> None:
+    """Hiển thị ảnh panorama đầu ra từ lệnh CLI ./stitch."""
+    path = Path(image_path)
+    fig, ax = plt.subplots(figsize=(14, 6.5))
+    with Image.open(path) as im:
+        w, h = im.size
+        ax.imshow(im.convert("RGB"))
+    ax.set_title(f"{title} ({w}×{h})", fontsize=12, fontweight="bold")
+    ax.axis("off")
+    plt.tight_layout()
+    plt.show()
+
+
+def _enable_posix_bang_on_windows() -> None:
+    """Hỗ trợ cú pháp `!./stitch ...` trực tiếp trong Jupyter Notebook trên Windows."""
+    if os.name != "nt":
+        return
+    try:
+        from IPython import get_ipython
+
+        ip = get_ipython()
+        if ip is None or getattr(ip, "_posix_bang_patched", False):
+            return
+        orig_system = ip.system
+
+        def _patched_system(cmd: str):
+            stripped = cmd.lstrip()
+            if stripped.startswith("./"):
+                parts = stripped.split(maxsplit=1)
+                exe = parts[0].replace("/", "\\")
+                rest = f" {parts[1]}" if len(parts) > 1 else ""
+                cmd = f'"{exe}"{rest}'
+            return orig_system(cmd)
+
+        ip.system = _patched_system
+        ip._posix_bang_patched = True
+    except Exception:
+        pass
+
+
+_enable_posix_bang_on_windows()
+
+

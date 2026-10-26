@@ -13,7 +13,7 @@
   "inlier_count": 741,
   "inlier_ratio": 0.556306,
   "avg_inlier_error": 1.601564,
-  "elapsed_ms": 4281.362,
+  "elapsed_ms": 2969.858,
   "homography": [
     [
       0.39442767080870944,

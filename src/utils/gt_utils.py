@@ -136,20 +136,26 @@ def feather_blend_opencv(
     pad_a = np.pad(mask_a, pad_width=1, mode="constant", constant_values=0)
     pad_b = np.pad(mask_b, pad_width=1, mode="constant", constant_values=0)
 
-    weights_a = cv2.distanceTransform(pad_a, cv2.DIST_L1, 3)[1:-1, 1:-1].astype(np.float32)
-    weights_b = cv2.distanceTransform(pad_b, cv2.DIST_L1, 3)[1:-1, 1:-1].astype(np.float32)
-
-    total_w = weights_a + weights_b
-    valid = total_w > 0.0
+    weights_a = cv2.distanceTransform(pad_a, cv2.DIST_L1, 3)[1:-1, 1:-1]
+    weights_b = cv2.distanceTransform(pad_b, cv2.DIST_L1, 3)[1:-1, 1:-1]
 
     panorama = np.zeros_like(warped_a, dtype=np.uint8)
-    # Vùng chỉ có 1 ảnh hoặc cả 2 ảnh hợp lệ
-    wa_3 = weights_a[..., None]
-    wb_3 = weights_b[..., None]
-    denom = np.where(valid[..., None], total_w[..., None], 1.0)
+    only_a = (mask_a > 0) & (mask_b == 0)
+    only_b = (mask_b > 0) & (mask_a == 0)
+    overlap = (mask_a > 0) & (mask_b > 0)
 
-    blended = np.rint((wa_3 * warped_a.astype(np.float32) + wb_3 * warped_b.astype(np.float32)) / denom)
-    panorama[valid] = np.clip(blended[valid], 0, 255).astype(np.uint8)
+    panorama[only_a] = warped_a[only_a]
+    panorama[only_b] = warped_b[only_b]
+
+    if np.any(overlap):
+        wa = weights_a[overlap][:, None].astype(np.float32)
+        wb = weights_b[overlap][:, None].astype(np.float32)
+        denom = wa + wb
+        blended = np.rint(
+            (wa * warped_a[overlap].astype(np.float32) + wb * warped_b[overlap].astype(np.float32)) / denom
+        )
+        panorama[overlap] = np.clip(blended, 0, 255).astype(np.uint8)
+
     return panorama
 
 
