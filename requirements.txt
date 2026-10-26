@@ -14,13 +14,3 @@ nbclient>=0.10.0
 
 # Dataset download helper (Google Drive / Colab)
 gdown>=5.2.0
-
-# Jupyter notebook & execution
-ipython>=8.0.0
-ipykernel>=6.29.0
-nbformat>=5.10.0
-nbclient>=0.10.0
-
-# Dataset download helper (Google Drive / Colab)
-gdown>=5.2.0
-
