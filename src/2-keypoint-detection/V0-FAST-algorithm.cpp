@@ -1,3 +1,10 @@
+/**
+ * @file V0-FAST-algorithm.cpp
+ * @brief FAST-9 corner detection algorithms (candidate filter, Bresenham test, score, NMS, Top-K).
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-FAST.hpp"
 
 #include <algorithm>

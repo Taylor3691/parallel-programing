@@ -1,3 +1,10 @@
+/**
+ * @file V0-BRIEF-controller.cpp
+ * @brief Service controller orchestrating Stage 3 BRIEF feature description.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-BRIEF.hpp"
 
 #include <chrono>

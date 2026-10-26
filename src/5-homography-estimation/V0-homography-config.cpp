@@ -1,3 +1,10 @@
+/**
+ * @file V0-homography-config.cpp
+ * @brief Configuration loading, saving, and validation for Stage 5 Homography estimation.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-homography.hpp"
 
 #include <algorithm>

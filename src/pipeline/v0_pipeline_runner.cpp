@@ -1,3 +1,10 @@
+/**
+ * @file v0_pipeline_runner.cpp
+ * @brief Sequential V0 CPU pipeline runner chaining all 6 stages.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #include "v0_pipeline_runner.hpp"
 
 #include <chrono>

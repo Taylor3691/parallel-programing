@@ -1,3 +1,10 @@
+/**
+ * @file V0-bluring.cpp
+ * @brief Gaussian blur filtering (5x5, sigma=1.0) with reflect101 boundary handling.
+ * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-preprocessing.hpp"
 
 #include <chrono>

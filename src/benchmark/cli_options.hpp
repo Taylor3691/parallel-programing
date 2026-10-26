@@ -1,3 +1,10 @@
+/**
+ * @file cli_options.hpp
+ * @brief Command-line interface argument parser and validation for ./stitch.
+ * @authors Lê Đức Thành (23120165)
+ * @date 2026-10-25
+ */
+
 #pragma once
 
 #include <string>

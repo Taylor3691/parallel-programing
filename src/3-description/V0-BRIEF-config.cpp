@@ -1,3 +1,10 @@
+/**
+ * @file V0-BRIEF-config.cpp
+ * @brief Configuration loading and persistence for Stage 3 BRIEF descriptor.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-BRIEF.hpp"
 
 #include <algorithm>

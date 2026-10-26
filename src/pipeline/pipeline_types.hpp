@@ -1,3 +1,10 @@
+/**
+ * @file pipeline_types.hpp
+ * @brief Common pipeline data types, timing structures, and execution results.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #pragma once
 
 #include "image.hpp"

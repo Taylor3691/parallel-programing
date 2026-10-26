@@ -1,3 +1,10 @@
+/**
+ * @file V0-matching-controller.cpp
+ * @brief Service controller orchestrating Stage 4 Feature Matching.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-mactching.hpp"
 
 #include <stdexcept>

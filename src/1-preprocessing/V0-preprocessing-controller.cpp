@@ -1,3 +1,10 @@
+/**
+ * @file V0-preprocessing-controller.cpp
+ * @brief Service controller orchestrating Stage 1 Preprocessing pipeline execution.
+ * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-preprocessing.hpp"
 
 // ==========================================

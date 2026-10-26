@@ -1,3 +1,10 @@
+"""
+@file gt_utils.py
+@brief Python utilities for Ground Truth matrix verification and synthetic homography evaluation.
+@authors Hoàng Ngọc (23120146)
+@date 2026-10-26
+"""
+
 """Tiện ích ghép 2 ảnh bằng thư viện OpenCV để tạo Ground Truth cho đồ án Panorama.
 
 Thực hiện pipeline chuẩn trên hệ quy chiếu phẳng (Planar Homography B -> A):

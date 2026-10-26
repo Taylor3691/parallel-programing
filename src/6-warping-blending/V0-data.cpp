@@ -1,3 +1,10 @@
+/**
+ * @file V0-data.cpp
+ * @brief Data structures, canvas bounding box, and Stage 6 Input/Output implementations.
+ * @authors Hoàng Minh Trung (23122014)
+ * @date 2026-10-25
+ */
+
 #include "V0-warping-blending.hpp"
 
 #include <fstream>

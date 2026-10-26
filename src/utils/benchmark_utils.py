@@ -1,3 +1,10 @@
+"""
+@file benchmark_utils.py
+@brief Python helpers for benchmark execution, timing data collection, and Amdahl analysis.
+@authors Hoàng Ngọc (23120146)
+@date 2026-10-26
+"""
+
 """Tiện ích chạy thực nghiệm V0 (./stitch), thu thập thời gian từng stage & hàm con,
 kiểm chứng độ chính xác Homography và lập bảng/biểu đồ phân tích hiệu năng cho Section 5.
 """

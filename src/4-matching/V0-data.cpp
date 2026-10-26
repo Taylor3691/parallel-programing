@@ -1,3 +1,10 @@
+/**
+ * @file V0-data.cpp
+ * @brief Data structures and serialization helpers for Stage 4 Input/Output and Match.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-mactching.hpp"
 
 #include <fstream>

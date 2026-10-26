@@ -1,3 +1,10 @@
+/**
+ * @file V0-homography.hpp
+ * @brief Header declarations for Stage 5 Homography, HomographyMatrix, HomographyConfig, and DLT/RANSAC.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-25
+ */
+
 #pragma once
 
 #include "data.hpp"

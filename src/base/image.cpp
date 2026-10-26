@@ -1,3 +1,10 @@
+/**
+ * @file image.cpp
+ * @brief Implementation of ColorImage (RGB) and GrayImage containers, pixel access, and I/O.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-26
+ */
+
 #include "image.hpp"
 
 #include <algorithm>

@@ -1,3 +1,10 @@
+/**
+ * @file image.hpp
+ * @brief Declarations of ColorImage, GrayImage, and fundamental image container interfaces.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165), Nguyễn Tấn Hùng (23122007)
+ * @date 2026-10-24
+ */
+
 #pragma once
 
 #include "data.hpp"

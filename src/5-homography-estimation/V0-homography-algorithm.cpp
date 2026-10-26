@@ -1,3 +1,10 @@
+/**
+ * @file V0-homography-algorithm.cpp
+ * @brief Hartley normalized DLT 8x8 Gaussian elimination and RANSAC consensus evaluation.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-25
+ */
+
 #include "V0-homography.hpp"
 
 #include <algorithm>
