@@ -22,7 +22,7 @@ import pandas as pd
 from IPython.display import Markdown, display
 from PIL import Image
 
-from utils import dataset_utils as du
+from . import dataset_utils as du
 
 # ---------------------------------------------------------------------------
 # Cấu trúc kết quả
@@ -580,4 +580,3 @@ def show_gt_gallery(
     fig.suptitle(f"Ground Truth Panoramas ({size}{title_cat})", fontsize=14, fontweight="bold")
     plt.tight_layout()
     plt.show()
-
