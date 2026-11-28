@@ -1,0 +1,131 @@
+{
+  "pair_id": "site_01_pair_01",
+  "site_id": "site_01",
+  "site": "Sân pickleball",
+  "category": "standard",
+  "difficulty_level": "level_1_standard",
+  "size": "medium",
+  "pair_resolution": "960x540",
+  "pair_width": 960,
+  "pair_height": 540,
+  "gt_resolution": "1920x1080",
+  "gt_width": 1920,
+  "gt_height": 1080,
+  "gt_image": "gt/medium/standard/site_01_pair_01_gt_1920x1080.jpg",
+  "gt_json": "gt/medium/standard/site_01_pair_01_gt_1920x1080.json",
+  "left_image": "processed/medium/standard/site_01_pair_01_left_960x540.jpg",
+  "right_image": "processed/medium/standard/site_01_pair_01_right_960x540.jpg",
+  "crop_box_a_in_gt": [
+    202,
+    270,
+    1162,
+    810
+  ],
+  "quad_b_in_gt": [
+    [
+      787.5134,
+      257.0088
+    ],
+    [
+      1726.2062,
+      299.2229
+    ],
+    [
+      1709.8706,
+      828.5954
+    ],
+    [
+      761.1074,
+      791.4627
+    ]
+  ],
+  "overlap_pct": 40.2,
+  "homography_b_to_a": [
+    [
+      0.9952443199259758,
+      -0.05981628524455493,
+      585.5133666992188
+    ],
+    [
+      0.04433366100876676,
+      0.9814688828892236,
+      -12.991180419921875
+    ],
+    [
+      1.077262408622557e-05,
+      -1.936240410215639e-05,
+      1.0
+    ]
+  ],
+  "homography_b_to_gt": [
+    [
+      0.9974203899913934,
+      -0.06372749087319052,
+      787.5133666992188
+    ],
+    [
+      0.047242269512047665,
+      0.9762410337816414,
+      257.0088195800781
+    ],
+    [
+      1.077262408622557e-05,
+      -1.936240410215639e-05,
+      1.0
+    ]
+  ],
+  "translation_a_to_gt": [
+    [
+      1.0,
+      0.0,
+      202.0
+    ],
+    [
+      0.0,
+      1.0,
+      270.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "synthetic_params": {
+    "seed": 20261122,
+    "difficulty_level": "level_1_standard",
+    "target_overlap": 0.4202,
+    "dx_norm": 0.5798,
+    "dy_norm": 0.0069,
+    "rotation_deg": 3.371,
+    "scale": 0.9837,
+    "corner_jitter_norm": [
+      [
+        0.00488,
+        0.01142
+      ],
+      [
+        0.00171,
+        -0.01313
+      ],
+      [
+        0.01717,
+        -0.01299
+      ],
+      [
+        0.00985,
+        0.02097
+      ]
+    ],
+    "photometric_alpha": 0.9738,
+    "photometric_beta": -6.073,
+    "vignette_strength": 0.0,
+    "blur_sigma": 0.0,
+    "noise_sigma": 2.5,
+    "jpeg_quality_left": 95,
+    "jpeg_quality_right": 92,
+    "noise_seed_for_size": 20262131
+  },
+  "left_sha256": "0600f1bba5d9fb1d3090e3664e05e40139bb893ec7b91fa56d851c7fd3109197",
+  "right_sha256": "12507b65a4f1dd4531ee269c36fd9972e599f6601e02f2dc546383e223d051e8"
+}
