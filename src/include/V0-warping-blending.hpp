@@ -1,3 +1,10 @@
+/**
+ * @file V0-warping-blending.hpp
+ * @brief Header declarations for Stage 6 Warping & Blending and WarpingBlendingConfig.
+ * @authors Hoàng Minh Trung (23122014)
+ * @date 2026-10-25
+ */
+
 #pragma once
 
 #include "V0-homography.hpp"

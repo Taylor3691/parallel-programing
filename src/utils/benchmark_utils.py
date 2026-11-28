@@ -1,3 +1,10 @@
+"""
+@file benchmark_utils.py
+@brief Python helpers for benchmark execution, timing data collection, and Amdahl analysis.
+@authors Hoàng Ngọc (23120146)
+@date 2026-10-26
+"""
+
 """Tiện ích chạy thực nghiệm V0 (./stitch), thu thập thời gian từng stage & hàm con,
 kiểm chứng độ chính xác Homography và lập bảng/biểu đồ phân tích hiệu năng cho Section 5.
 """
@@ -13,10 +20,9 @@ import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from IPython.display import Markdown, display
 from PIL import Image
 
-from utils import dataset_utils as du
+from . import dataset_utils as du
 
 # ---------------------------------------------------------------------------
 # Định nghĩa cấu trúc cây thời gian (Tổng Stage + các hàm con trong struct Timing)
@@ -568,4 +574,3 @@ def show_v0_output_gallery(
     )
     plt.tight_layout()
     plt.show()
-

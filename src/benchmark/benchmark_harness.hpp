@@ -1,3 +1,10 @@
+/**
+ * @file benchmark_harness.hpp
+ * @brief Declarations for benchmark execution and performance reporting harness.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #pragma once
 
 #include "ipipeline_runner.hpp"

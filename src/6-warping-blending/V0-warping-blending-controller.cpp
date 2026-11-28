@@ -1,3 +1,10 @@
+/**
+ * @file V0-warping-blending-controller.cpp
+ * @brief Service controller orchestrating Stage 6 Warping & Blending.
+ * @authors Hoàng Minh Trung (23122014)
+ * @date 2026-10-25
+ */
+
 #include "V0-warping-blending.hpp"
 
 #include <chrono>

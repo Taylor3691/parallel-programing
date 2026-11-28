@@ -1,3 +1,10 @@
+"""
+@file dataset_utils.py
+@brief Python helpers for dataset scanning, metadata parsing, and validation.
+@authors Hoàng Ngọc (23120146)
+@date 2026-10-26
+"""
+
 """Tiện ích đọc, kiểm tra, thống kê và hiển thị dataset panorama.
 
 Dùng trong mục "2. Dataset" của Group03-Midterm.ipynb, để notebook

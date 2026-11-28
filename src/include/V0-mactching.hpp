@@ -1,3 +1,10 @@
+/**
+ * @file V0-mactching.hpp
+ * @brief Header declarations for Stage 4 Feature Matching, MatchingConfig, and Match.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #pragma once
 
 #include "service.hpp"

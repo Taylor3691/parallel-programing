@@ -1,3 +1,10 @@
+/**
+ * @file V0-bruteforce.cpp
+ * @brief Brute-force nearest-neighbor descriptor matching and Lowe's ratio test filtering.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-mactching.hpp"
 
 #include <algorithm>

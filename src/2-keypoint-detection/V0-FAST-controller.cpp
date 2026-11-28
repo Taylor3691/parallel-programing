@@ -1,3 +1,10 @@
+/**
+ * @file V0-FAST-controller.cpp
+ * @brief Service controller orchestrating Stage 2 FAST keypoint detection.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-FAST.hpp"
 
 #include <chrono>

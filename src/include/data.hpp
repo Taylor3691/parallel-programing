@@ -1,3 +1,10 @@
+/**
+ * @file data.hpp
+ * @brief Declarations of base polymorphic Object, Input, and Output classes.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165), Nguyễn Tấn Hùng (23122007), Hoàng Minh Trung (23122014)
+ * @date 2026-10-24
+ */
+
 #pragma once
 
 #include <string>

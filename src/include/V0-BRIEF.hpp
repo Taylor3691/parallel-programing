@@ -1,3 +1,10 @@
+/**
+ * @file V0-BRIEF.hpp
+ * @brief Header declarations for Stage 3 BRIEF description, BriefConfig, and DescribedKeypoint.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #pragma once
 
 #include "service.hpp"

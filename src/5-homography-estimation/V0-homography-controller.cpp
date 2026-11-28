@@ -1,3 +1,10 @@
+/**
+ * @file V0-homography-controller.cpp
+ * @brief Service controller orchestrating Stage 5 Homography estimation.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-25
+ */
+
 #include "V0-homography.hpp"
 
 #include <cmath>

@@ -1,3 +1,10 @@
+/**
+ * @file V0-blending.cpp
+ * @brief Two-pass Manhattan distance transform and Feather blending implementation.
+ * @authors Hoàng Minh Trung (23122014)
+ * @date 2026-10-25
+ */
+
 #include "V0-warping-blending.hpp"
 
 #include <algorithm>

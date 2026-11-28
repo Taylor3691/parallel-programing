@@ -1,3 +1,10 @@
+/**
+ * @file main.cpp
+ * @brief Main entry point for the ./stitch CLI executable.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #include "benchmark/cli_options.hpp"
 #include "pipeline/v0_pipeline_runner.hpp"
 #include "benchmark/benchmark_harness.hpp"

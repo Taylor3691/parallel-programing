@@ -1,3 +1,10 @@
+/**
+ * @file V0-BRIEF-algorithm.cpp
+ * @brief BRIEF-256 pattern generation, border checking, and binary descriptor computation.
+ * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-BRIEF.hpp"
 
 #include <algorithm>

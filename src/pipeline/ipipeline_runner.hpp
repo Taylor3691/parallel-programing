@@ -1,3 +1,10 @@
+/**
+ * @file ipipeline_runner.hpp
+ * @brief Abstract pipeline runner interface for multi-version execution (V0-V3).
+ * @authors Lê Đức Thành (23120165)
+ * @date 2026-10-25
+ */
+
 #pragma once
 
 #include "pipeline_types.hpp"

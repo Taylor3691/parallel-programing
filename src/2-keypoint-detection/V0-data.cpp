@@ -1,3 +1,10 @@
+/**
+ * @file V0-data.cpp
+ * @brief Data structures and container implementations for Stage 2 Input/Output and Keypoint.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-FAST.hpp"
 
 #include <cmath>

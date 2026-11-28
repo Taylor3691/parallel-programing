@@ -1,3 +1,10 @@
+/**
+ * @file benchmark_harness.cpp
+ * @brief Implementation of benchmark harness (warm-up, N repetitions, timing aggregation).
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #include "benchmark_harness.hpp"
 
 #include <iomanip>

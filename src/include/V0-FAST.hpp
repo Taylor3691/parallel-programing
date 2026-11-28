@@ -1,3 +1,10 @@
+/**
+ * @file V0-FAST.hpp
+ * @brief Header declarations for Stage 2 FAST corner detection, FASTConfig, and Keypoint.
+ * @authors Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #pragma once
 
 #include "V0-preprocessing.hpp"

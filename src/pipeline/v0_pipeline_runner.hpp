@@ -1,3 +1,10 @@
+/**
+ * @file v0_pipeline_runner.hpp
+ * @brief Declarations for V0 sequential pipeline runner.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ */
+
 #pragma once
 
 #include "ipipeline_runner.hpp"

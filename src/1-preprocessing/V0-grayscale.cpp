@@ -1,3 +1,10 @@
+/**
+ * @file V0-grayscale.cpp
+ * @brief Color to grayscale image conversion using ITU-R BT.601 standard.
+ * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
+ * @date 2026-10-24
+ */
+
 #include "V0-preprocessing.hpp"
 
 #include <chrono>
