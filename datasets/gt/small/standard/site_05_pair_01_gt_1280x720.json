@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_05_pair_01",
+  "site_id": "site_05",
+  "site": "Đường chạy",
+  "size": "small",
+  "category": "standard",
+  "resolution": "1280x720",
+  "width": 1280,
+  "height": 720,
+  "raw_gt": "raw/standard/site_05/pair_01/site_05_pair_01_gt_raw.jpg",
+  "original_filename": "IMG_20261025_071911.jpg",
+  "raw_width": 3264,
+  "raw_height": 2448,
+  "capture_time": "2026-10-25T07:19:11",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    306,
+    3264,
+    2142
+  ],
+  "resize_scale": 0.392157,
+  "upscaled": false,
+  "file_size_mb": 0.55,
+  "sha256": "be74edab738ba1d24abff2d16f76068efd5d03744222078c55d40d39eabe0e45"
+}

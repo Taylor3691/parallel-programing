@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_02_pair_01",
+  "site_id": "site_02",
+  "site": "Sân vận động",
+  "size": "medium",
+  "category": "standard",
+  "resolution": "1920x1080",
+  "width": 1920,
+  "height": 1080,
+  "raw_gt": "raw/standard/site_02/pair_01/site_02_pair_01_gt_raw.jpg",
+  "original_filename": "Bản sao của IMG_20261011_070015.jpg",
+  "raw_width": 4096,
+  "raw_height": 3072,
+  "capture_time": "2026-10-11T07:00:16",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    384,
+    4096,
+    2688
+  ],
+  "resize_scale": 0.46875,
+  "upscaled": false,
+  "file_size_mb": 0.73,
+  "sha256": "8f25aefc3fc336633eb5553ebcac2371a8607e984018a2e360047ff271bcf5a2"
+}
