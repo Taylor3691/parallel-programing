@@ -2,8 +2,13 @@
 .vscode/
 .tmp/
 build/
+build-cuda/
+build-wsl/
+stitch
+stitch.exe
 output/
 report/
 
 __pycache__/
 .ipynb_checkpoints/
+*.exe

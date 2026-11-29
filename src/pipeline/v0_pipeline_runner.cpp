@@ -38,6 +38,7 @@ V0PipelineRunner::V0PipelineRunner() {
 
 PipelineRunResult V0PipelineRunner::run(const ColorImage& imgA, const ColorImage& imgB) {
     PipelineRunResult result;
+    result.gpu_name = "CPU Only (V0 Sequential)";
     auto pipeline_start = std::chrono::high_resolution_clock::now();
 
     try {

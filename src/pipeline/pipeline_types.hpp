@@ -125,6 +125,7 @@ inline const std::vector<TimingField>& stageTimingFields() {
 struct PipelineRunResult {
     bool success = false;
     std::string error_message;
+    std::string gpu_name = "CPU Only";
     StageTimings timings;
     ColorImage output_image;
     int keypoints_left = 0;
@@ -141,6 +142,7 @@ struct PipelineRunResult {
  */
 struct BenchmarkStats {
     int runs_count = 0;
+    std::string gpu_name = "CPU Only";
     StageTimings avg;
     StageTimings min;
     StageTimings max;

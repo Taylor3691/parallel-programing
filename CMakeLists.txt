@@ -7,15 +7,48 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Tối ưu hóa hiệu năng biên dịch
+# Tối ưu hóa hiệu năng biên dịch (tách riêng theo ngôn ngữ CXX / CUDA để tương thích MSVC + nvcc)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build" FORCE)
 endif()
 
 if(MSVC)
-    add_compile_options(/O2 /W3)
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:CXX>:/O2>
+        $<$<COMPILE_LANGUAGE:CXX>:/W3>
+        $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+    )
 else()
-    add_compile_options(-O3 -Wall)
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:CXX>:-O3>
+        $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+    )
+endif()
+
+# Tự động phát hiện CUDA Toolkit (nvcc):
+# - Có nvcc (Windows MSVC + CUDA 12.6 trên RTX 4050 hoặc Google Colab GPU): bật HAVE_CUDA=1
+# - Không có nvcc (build local CPU-only): đặt HAVE_CUDA=0, vẫn build đầy đủ V0 bình thường
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+    enable_language(CUDA)
+    set(CMAKE_CUDA_STANDARD 17)
+    set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES native)
+    endif()
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3>
+        $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
+    )
+    if(MSVC)
+        add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
+    endif()
+    add_compile_definitions(HAVE_CUDA=1)
+    message(STATUS "CUDA found: ${CMAKE_CUDA_COMPILER} (architectures: ${CMAKE_CUDA_ARCHITECTURES})")
+else()
+    add_compile_definitions(HAVE_CUDA=0)
+    message(STATUS "CUDA compiler (nvcc) not found. Building CPU-only targets (V0).")
 endif()
 
 # Tự động tìm OpenCV nếu môi trường có sẵn (như trên Colab)
@@ -32,6 +65,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/base
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cuda
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
     ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
@@ -43,11 +77,23 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/6-warping-blending
 )
 
+# Thư viện hạ tầng CUDA (tự chuyển sang stub khi build CPU-only)
+if(CMAKE_CUDA_COMPILER)
+    add_library(cuda_foundation STATIC
+        src/cuda/cuda_runtime_info.cu
+    )
+else()
+    add_library(cuda_foundation STATIC
+        src/cuda/cuda_runtime_info_stub.cpp
+    )
+endif()
+
 # Thư viện core xử lý ảnh dùng chung
 add_library(image_base STATIC
     src/base/image.cpp
     src/base/flat_image.cpp
 )
+target_link_libraries(image_base PUBLIC cuda_foundation)
 if(OpenCV_FOUND)
     target_link_libraries(image_base PUBLIC ${OpenCV_LIBS})
 endif()
@@ -58,6 +104,14 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_flat_image.cpp")
         tests/test_flat_image.cpp
     )
     target_link_libraries(test_flat_image PRIVATE image_base)
+endif()
+
+# File thực thi test hạ tầng CUDA (chỉ biên dịch khi có nvcc)
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cuda_foundation.cu")
+    add_executable(test_cuda_foundation
+        tests/test_cuda_foundation.cu
+    )
+    target_link_libraries(test_cuda_foundation PRIVATE image_base cuda_foundation)
 endif()
 
 # File thực thi test đọc ảnh cơ bản

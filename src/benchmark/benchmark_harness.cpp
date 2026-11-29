@@ -48,6 +48,7 @@ BenchmarkStats BenchmarkHarness::execute(
         recordedTimings.push_back(runRes.timings);
 
         outFinalPanorama = runRes.output_image;
+        stats.gpu_name = runRes.gpu_name;
         stats.keypoints_left = runRes.keypoints_left;
         stats.keypoints_right = runRes.keypoints_right;
         stats.raw_matches = runRes.raw_matches;
@@ -97,6 +98,7 @@ void BenchmarkHarness::printReport(
     os << line_eq << "\n";
 
     os << std::left << std::setw(22) << "Pipeline Version" << ": " << runner.getVersionName() << "\n";
+    os << std::left << std::setw(22) << "GPU Device"       << ": " << stats.gpu_name << "\n";
     os << std::left << std::setw(22) << "Input Left (A)"   << ": " << options.left_image_path
        << " (" << imgA.getWidth() << "x" << imgA.getHeight() << ")\n";
     os << std::left << std::setw(22) << "Input Right (B)"  << ": " << options.right_image_path
@@ -196,6 +198,7 @@ bool BenchmarkHarness::writeJson(
     f << "{\n";
     f << "  \"version\": " << options.version << ",\n";
     f << "  \"version_name\": \"" << jsonEscape(runner.getVersionName()) << "\",\n";
+    f << "  \"gpu_name\": \"" << jsonEscape(stats.gpu_name) << "\",\n";
     f << "  \"left_image\": \"" << jsonEscape(options.left_image_path) << "\",\n";
     f << "  \"right_image\": \"" << jsonEscape(options.right_image_path) << "\",\n";
     f << "  \"output_image\": \"" << jsonEscape(options.output_image_path) << "\",\n";

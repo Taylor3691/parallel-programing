@@ -1,6 +1,7 @@
 #include "benchmark/cli_options.hpp"
 #include "pipeline/v0_pipeline_runner.hpp"
 #include "benchmark/benchmark_harness.hpp"
+#include "cuda_device_types.hpp"
 
 #include <iostream>
 #include <cassert>
@@ -144,6 +145,8 @@ void test_pipeline_runner_v0_execution() {
 
     PipelineRunResult res = runner.run(imgA, imgB);
     TEST_ASSERT(res.success);
+    TEST_ASSERT(!res.gpu_name.empty());
+    TEST_ASSERT(!getActiveGpuDeviceName().empty());
     TEST_ASSERT(res.keypoints_left > 500);
     TEST_ASSERT(res.keypoints_right > 500);
     TEST_ASSERT(res.raw_matches > 100);
@@ -172,6 +175,7 @@ void test_benchmark_harness_statistics() {
     BenchmarkStats stats = BenchmarkHarness::execute(runner, imgA, imgB, 2, finalOut);
 
     TEST_ASSERT(stats.runs_count == 2);
+    TEST_ASSERT(!stats.gpu_name.empty());
     TEST_ASSERT(stats.avg.total_kernel_ms >= stats.min.total_kernel_ms);
     TEST_ASSERT(stats.avg.total_kernel_ms <= stats.max.total_kernel_ms);
     TEST_ASSERT(stats.inliers > 50);
