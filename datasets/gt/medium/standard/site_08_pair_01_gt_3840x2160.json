@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_08_pair_01",
+  "site_id": "site_08",
+  "site": "Lối đi hàng cây",
+  "size": "medium",
+  "category": "standard",
+  "resolution": "3840x2160",
+  "width": 3840,
+  "height": 2160,
+  "raw_gt": "raw/standard/site_08/pair_01/site_08_pair_01_gt_raw.jpg",
+  "original_filename": "IMG_20261025_082406.jpg",
+  "raw_width": 3264,
+  "raw_height": 2448,
+  "capture_time": "2026-10-25T08:24:06",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    306,
+    3264,
+    2142
+  ],
+  "resize_scale": 1.176471,
+  "upscaled": true,
+  "file_size_mb": 3.33,
+  "sha256": "d80b948fda6800731a6ce14ad15f883089d7e27f2c5771e1bf753568c71a0ae2"
+}

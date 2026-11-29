@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_04_pair_01",
+  "site_id": "site_04",
+  "site": "Ngoài sân nhà thi đấu",
+  "size": "small",
+  "category": "standard",
+  "resolution": "2560x1440",
+  "width": 2560,
+  "height": 1440,
+  "raw_gt": "raw/standard/site_04/pair_01/site_04_pair_01_gt_raw.jpg",
+  "original_filename": "IMG_20261025_071803.jpg",
+  "raw_width": 3264,
+  "raw_height": 2448,
+  "capture_time": "2026-10-25T07:18:03",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    306,
+    3264,
+    2142
+  ],
+  "resize_scale": 0.784314,
+  "upscaled": false,
+  "file_size_mb": 1.6,
+  "sha256": "6e04acf1af7d48b41f1963cbcf591c1a08de34aaba0f11c5aacd31c70fec6dd0"
+}

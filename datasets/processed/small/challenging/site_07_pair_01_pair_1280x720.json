@@ -1,0 +1,131 @@
+{
+  "pair_id": "site_07_pair_01",
+  "site_id": "site_07",
+  "site": "Ngoài đường",
+  "category": "challenging",
+  "difficulty_level": "level_2_challenging",
+  "size": "small",
+  "pair_resolution": "1280x720",
+  "pair_width": 1280,
+  "pair_height": 720,
+  "gt_resolution": "2560x1440",
+  "gt_width": 2560,
+  "gt_height": 1440,
+  "gt_image": "gt/small/challenging/site_07_pair_01_gt_2560x1440.jpg",
+  "gt_json": "gt/small/challenging/site_07_pair_01_gt_2560x1440.json",
+  "left_image": "processed/small/challenging/site_07_pair_01_left_1280x720.jpg",
+  "right_image": "processed/small/challenging/site_07_pair_01_right_1280x720.jpg",
+  "crop_box_a_in_gt": [
+    215,
+    360,
+    1495,
+    1080
+  ],
+  "quad_b_in_gt": [
+    [
+      1039.6566,
+      402.5135
+    ],
+    [
+      2361.9845,
+      235.8379
+    ],
+    [
+      2388.6778,
+      1003.2009
+    ],
+    [
+      1054.3691,
+      1161.6181
+    ]
+  ],
+  "overlap_pct": 32.6,
+  "homography_b_to_a": [
+    [
+      1.0127861024545683,
+      0.010273642748938723,
+      824.6566162109375
+    ],
+    [
+      -0.12909743361669312,
+      1.0460476057667392,
+      42.513519287109375
+    ],
+    [
+      -9.82316187611162e-06,
+      -1.2138686221678552e-05,
+      1.0
+    ]
+  ],
+  "homography_b_to_gt": [
+    [
+      1.0106741226512044,
+      0.007663825211277834,
+      1039.6566162109375
+    ],
+    [
+      -0.1326337718920933,
+      1.0416776787269348,
+      402.5135192871094
+    ],
+    [
+      -9.82316187611162e-06,
+      -1.2138686221678552e-05,
+      1.0
+    ]
+  ],
+  "translation_a_to_gt": [
+    [
+      1.0,
+      0.0,
+      215.0
+    ],
+    [
+      0.0,
+      1.0,
+      360.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "synthetic_params": {
+    "seed": 20261704,
+    "difficulty_level": "level_2_challenging",
+    "target_overlap": 0.3354,
+    "dx_norm": 0.6646,
+    "dy_norm": -0.0301,
+    "rotation_deg": -5.554,
+    "scale": 1.0364,
+    "corner_jitter_norm": [
+      [
+        0.02359,
+        0.0158
+      ],
+      [
+        0.02593,
+        -0.03751
+      ],
+      [
+        -0.00956,
+        -0.00183
+      ],
+      [
+        -0.02126,
+        0.04001
+      ]
+    ],
+    "photometric_alpha": 1.116,
+    "photometric_beta": 6.003,
+    "vignette_strength": 0.1058,
+    "blur_sigma": 0.65,
+    "noise_sigma": 4.0,
+    "jpeg_quality_left": 95,
+    "jpeg_quality_right": 90,
+    "noise_seed_for_size": 20261704
+  },
+  "left_sha256": "087dd1ef7ace513d3befad0cdb9760136f0d703d55cc15ca17adfeb3399a9c43",
+  "right_sha256": "4831ce8fa083a8b062dcf9dab403cd2fd4e6a2ea8cc4eed2b2a433d3ea78d183"
+}

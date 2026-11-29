@@ -24,8 +24,8 @@ datasets/
 ```
 
 - `raw/`: giữ nguyên byte ảnh gốc.
-- `gt/`: ảnh Ground Truth đã chuẩn hóa tỉ lệ `16:9` ở 3 mức `small` (`1280×720`), `medium` (`1920×1080`), `large` (`3840×2160`) kèm JSON thông số và `gt_metadata.csv`.
-- `processed/`: cặp ảnh `(left, right)` tách từ `gt/` ở 3 mức `small` (`640×360`), `medium` (`960×540`), `large` (`1920×1080`) kèm JSON chứa ma trận $H_{\text{gt}}$ và tọa độ crop của ảnh trái $A$.
+- `gt/`: ảnh Ground Truth đã chuẩn hóa tỉ lệ `16:9` ở 3 mức `small` (`2560×1440`), `medium` (`3840×2160`), `large` (`7680×4320`) kèm JSON thông số và `gt_metadata.csv`.
+- `processed/`: cặp ảnh `(left, right)` tách từ `gt/` ở đúng 3 kích thước chuẩn đề bài: `small` (`1280×720`), `medium` (`1920×1080`), `large` (`3840×2160`) kèm JSON chứa ma trận $H_{\text{gt}}$ và tọa độ crop của ảnh trái $A$.
 - `contact_sheet.jpg`: hiển thị mỗi hàng một cặp processed (bộ `small`), ảnh trái trước ảnh phải, kèm phân loại, overlap và góc xoay.
 
 ## Địa điểm và thông số tách cặp
@@ -48,7 +48,7 @@ datasets/
   - Site 01 (`3072×4096`): `[0, 1184, 3072, 2912]` → `3072×1728`.
   - Site 02 (`4096×3072`): `[0, 384, 4096, 2688]` → `4096×2304`.
   - Site 03–08 (`3264×2448`): `[0, 306, 3264, 2142]` → `3264×1836`.
-- Từ cùng vùng crop, resize độc lập bằng bộ lọc Lanczos tới `small` `1280×720`, `medium` `1920×1080`, `large` `3840×2160`. Bản `large` của Site 01 (`1.25×`) và Site 03–08 (`1.18×`) được đánh dấu `upscaled=true`.
+- Từ cùng vùng crop, resize độc lập bằng bộ lọc Lanczos tới `small` `2560×1440`, `medium` `3840×2160`, `large` `7680×4320`. Bản `medium` (`1.18×–1.25×` trừ Site 02) và bản `large` (`1.88×–2.50×`) được đánh dấu `upscaled=true`.
 - Lưu JPEG RGB, quality 95, subsampling 4:4:4 (`subsampling=0`), không giữ EXIF orientation.
 
 ## Quy trình tách 1 ảnh GT thành cặp ảnh `(Left, Right)` (`gt/` → `processed/`)
@@ -56,10 +56,10 @@ datasets/
 Toàn bộ quá trình tách cặp được tự động hóa xác định (deterministic) trong script [tools/generate_synthetic_pairs.py](../tools/generate_synthetic_pairs.py) và chạy thống nhất trên cùng bộ tham số hình học chuẩn hóa cho cả 3 độ phân giải (`small`, `medium`, `large`):
 
 ### Bước 1 — Xác định kích thước khung cặp và biên an toàn
-- Mỗi cặp `(Left, Right)` có kích thước bằng chính xác $0.5\times$ ảnh GT tương ứng (vẫn giữ đúng tỉ lệ `16:9` và hệ số tỉ lệ $2:3:6$ giữa 3 độ phân giải):
-  - `small`: GT `1280×720` → cặp `640×360`
-  - `medium`: GT `1920×1080` → cặp `960×540`
-  - `large`: GT `3840×2160` → cặp `1920×1080`
+- Mỗi cặp `(Left, Right)` có kích thước bằng chính xác $0.5\times$ ảnh GT tương ứng, đạt **đúng 3 kích thước chuẩn của đề bài** (giữ nguyên tỉ lệ `16:9` và hệ số tỉ lệ $2:3:6$ giữa 3 độ phân giải):
+  - `small`: GT `2560×1440` → cặp `1280×720` (720p)
+  - `medium`: GT `3840×2160` → cặp `1920×1080` (1080p)
+  - `large`: GT `7680×4320` → cặp `3840×2160` (4K)
 - Tỉ lệ $0.5\times$ giúp ảnh ghép nằm trực tiếp trong hệ tọa độ $1:1$ của ảnh GT và chừa đủ biên an toàn ở 4 cạnh (tối thiểu `8%` theo chiều ngang và `25%` theo chiều dọc) để khi xoay và biến dạng phối cảnh ảnh phải $B$, không bao giờ xuất hiện viền đen ở góc ảnh.
 
 ### Bước 2 — Cắt ảnh trái $A$ và ghi nhận tọa độ trong GT

@@ -1,0 +1,131 @@
+{
+  "pair_id": "site_03_pair_01",
+  "site_id": "site_03",
+  "site": "Sân bóng rổ",
+  "category": "challenging",
+  "difficulty_level": "level_2_challenging",
+  "size": "large",
+  "pair_resolution": "3840x2160",
+  "pair_width": 3840,
+  "pair_height": 2160,
+  "gt_resolution": "7680x4320",
+  "gt_width": 7680,
+  "gt_height": 4320,
+  "gt_image": "gt/large/challenging/site_03_pair_01_gt_7680x4320.jpg",
+  "gt_json": "gt/large/challenging/site_03_pair_01_gt_7680x4320.json",
+  "left_image": "processed/large/challenging/site_03_pair_01_left_3840x2160.jpg",
+  "right_image": "processed/large/challenging/site_03_pair_01_right_3840x2160.jpg",
+  "crop_box_a_in_gt": [
+    655,
+    1080,
+    4495,
+    3240
+  ],
+  "quad_b_in_gt": [
+    [
+      3093.1664,
+      1250.4675
+    ],
+    [
+      6834.9844,
+      759.4423
+    ],
+    [
+      7106.3936,
+      3080.4557
+    ],
+    [
+      3389.19,
+      3474.1513
+    ]
+  ],
+  "overlap_pct": 31.4,
+  "homography_b_to_a": [
+    [
+      0.9097923482363165,
+      0.14922466570787235,
+      2438.16650390625
+    ],
+    [
+      -0.12453844058678475,
+      1.0405669174749645,
+      170.467529296875
+    ],
+    [
+      -1.0500546079486955e-05,
+      4.430306936759564e-06,
+      1.0
+    ]
+  ],
+  "homography_b_to_gt": [
+    [
+      0.9029144905542525,
+      0.15212651675144986,
+      3093.16650390625
+    ],
+    [
+      -0.13587903035263066,
+      1.0453516489666648,
+      1250.467529296875
+    ],
+    [
+      -1.0500546079486955e-05,
+      4.430306936759564e-06,
+      1.0
+    ]
+  ],
+  "translation_a_to_gt": [
+    [
+      1.0,
+      0.0,
+      655.0
+    ],
+    [
+      0.0,
+      1.0,
+      1080.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "synthetic_params": {
+    "seed": 20261316,
+    "difficulty_level": "level_2_challenging",
+    "target_overlap": 0.3409,
+    "dx_norm": 0.6591,
+    "dy_norm": 0.0029,
+    "rotation_deg": -6.446,
+    "scale": 1.0361,
+    "corner_jitter_norm": [
+      [
+        0.02331,
+        -0.01258
+      ],
+      [
+        -0.03154,
+        -0.03317
+      ],
+      [
+        -0.02626,
+        0.0123
+      ],
+      [
+        0.035,
+        -0.01217
+      ]
+    ],
+    "photometric_alpha": 0.9194,
+    "photometric_beta": -12.275,
+    "vignette_strength": 0.1017,
+    "blur_sigma": 0.65,
+    "noise_sigma": 4.0,
+    "jpeg_quality_left": 95,
+    "jpeg_quality_right": 90,
+    "noise_seed_for_size": 20263334
+  },
+  "left_sha256": "50427729f85da0e2aa1a941a7a23c3c169885ed67fc40ad423292430b3d05713",
+  "right_sha256": "cdf69d4d8e5ac5f9a9aea528daf2acc17c8ce2d30d704f78188a1c7f527392e2"
+}

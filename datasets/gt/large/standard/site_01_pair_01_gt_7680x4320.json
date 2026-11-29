@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_01_pair_01",
+  "site_id": "site_01",
+  "site": "Sân pickleball",
+  "size": "large",
+  "category": "standard",
+  "resolution": "7680x4320",
+  "width": 7680,
+  "height": 4320,
+  "raw_gt": "raw/standard/site_01/pair_01/site_01_pair_01_gt_raw.jpg",
+  "original_filename": "Bản sao của IMG_20261011_064446.jpg",
+  "raw_width": 3072,
+  "raw_height": 4096,
+  "capture_time": "2026-10-11T06:44:46",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    1184,
+    3072,
+    2912
+  ],
+  "resize_scale": 2.5,
+  "upscaled": true,
+  "file_size_mb": 6.68,
+  "sha256": "bc352ed26d92ac83dcd55537d57e5dcd60703c329bcd299fdcb104dcd8822d70"
+}
