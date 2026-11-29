@@ -161,43 +161,6 @@ BriefDescriptor V0__description_compute_descriptor(
     return desc;
 }
 
-bool V0__description_describe_keypoint(
-    const Stage3Input& input,
-    const Keypoint& keypoint,
-    const BriefPattern& pattern,
-    const BriefConfig& config,
-    DescribedKeypoint& output
-) {
-    if (!std::isfinite(keypoint.x) || !std::isfinite(keypoint.y)) {
-        return false;
-    }
-
-    BriefDescriptor desc{};
-    for (std::size_t i = 0; i < pattern.tests.size(); ++i) {
-        // Step 3: Transform test pair once
-        BriefSamplePair samples = V0__description_transform_test_pair(keypoint, pattern.tests[i], config);
-
-        // Step 4: Check border condition
-        if (config.border_mode == BriefBorderMode::Reject) {
-            if (!V0__is_description_inside_image(input.image, samples.first) ||
-                !V0__is_description_inside_image(input.image, samples.second)) {
-                return false;
-            }
-        }
-
-        // Step 5 & 6: Sample pixels & binary comparison
-        if (V0__description_compare_samples(input.image, samples)) {
-            // Step 7: Pack descriptor bit
-            V0__description_set_descriptor_bit(desc, i, true);
-        }
-    }
-
-    // Step 8: Attach descriptor to keypoint
-    output.keypoint = keypoint;
-    output.descriptor = desc;
-    return true;
-}
-
 Stage3Output V0__description_BRIEF(
     const Stage3Input& input,
     const BriefConfig& config
@@ -272,7 +235,6 @@ Stage3Output V0__description_BRIEF(
 
     return output;
 }
-
 
 Stage3Output V0__description_BRIEF(
     const Stage2Output& stage2Output,
