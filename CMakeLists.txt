@@ -46,9 +46,18 @@ include_directories(
 # Thư viện core xử lý ảnh dùng chung
 add_library(image_base STATIC
     src/base/image.cpp
+    src/base/flat_image.cpp
 )
 if(OpenCV_FOUND)
     target_link_libraries(image_base PUBLIC ${OpenCV_LIBS})
+endif()
+
+# File thực thi test làm phẳng mảng 2D <-> 1D cho GPU
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_flat_image.cpp")
+    add_executable(test_flat_image
+        tests/test_flat_image.cpp
+    )
+    target_link_libraries(test_flat_image PRIVATE image_base)
 endif()
 
 # File thực thi test đọc ảnh cơ bản
