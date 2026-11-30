@@ -156,12 +156,16 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage1.cpp")
     target_link_libraries(test_stage1 PRIVATE stage1_preprocessing)
 endif()
 
-# Stage 2: Keypoint Detection (FAST V0)
-add_library(stage2_keypoint_detection STATIC
+# Stage 2: Keypoint Detection (FAST V0 + optional V1 CUDA)
+set(STAGE2_SOURCES
     src/2-keypoint-detection/V0-data.cpp
     src/2-keypoint-detection/V0-FAST-algorithm.cpp
     src/2-keypoint-detection/V0-FAST-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/2-keypoint-detection/V1-FAST.cu")
+    list(APPEND STAGE2_SOURCES src/2-keypoint-detection/V1-FAST.cu)
+endif()
+add_library(stage2_keypoint_detection STATIC ${STAGE2_SOURCES})
 target_link_libraries(stage2_keypoint_detection PUBLIC stage1_preprocessing)
 
 # Executable demo Stage 2 (FAST)
@@ -182,6 +186,13 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage2.cpp")
         tests/test_stage2.cpp
     )
     target_link_libraries(test_stage2 PRIVATE stage2_keypoint_detection)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage2/test_v1_stage2.cpp")
+    add_executable(test_v1_stage2
+        tests/stage2/test_v1_stage2.cpp
+    )
+    target_link_libraries(test_v1_stage2 PRIVATE stage2_keypoint_detection cuda_foundation)
 endif()
 
 # Stage 3: Feature Description (BRIEF V0 + optional V1 CUDA)
