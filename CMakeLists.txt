@@ -238,13 +238,17 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo_stage4.cpp")
     target_link_libraries(demo_stage4 PRIVATE stage4_matching)
 endif()
 
-# Stage 5: Homography Estimation (RANSAC V0)
-add_library(stage5_homography STATIC
+# Stage 5: Homography Estimation (RANSAC V0 + optional V1 CUDA)
+set(STAGE5_SOURCES
     src/5-homography-estimation/V0-data.cpp
     src/5-homography-estimation/V0-homography-algorithm.cpp
     src/5-homography-estimation/V0-homography-config.cpp
     src/5-homography-estimation/V0-homography-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/5-homography-estimation/V1-homography.cu")
+    list(APPEND STAGE5_SOURCES src/5-homography-estimation/V1-homography.cu)
+endif()
+add_library(stage5_homography STATIC ${STAGE5_SOURCES})
 target_link_libraries(stage5_homography PUBLIC stage4_matching)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
@@ -252,6 +256,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
         tests/test_stage5.cpp
     )
     target_link_libraries(test_stage5 PRIVATE stage5_homography)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage5/test_v1_stage5.cpp")
+    add_executable(test_v1_stage5
+        tests/stage5/test_v1_stage5.cpp
+    )
+    target_link_libraries(test_v1_stage5 PRIVATE stage5_homography cuda_foundation)
 endif()
 
 # Stage 6: Warping và feather blending V0
