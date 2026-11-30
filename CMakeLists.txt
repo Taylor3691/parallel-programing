@@ -255,13 +255,27 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage5.cpp")
 endif()
 
 # Stage 6: Warping và feather blending V0
-add_library(stage6_warping_blending STATIC
+set(STAGE6_SOURCES
     src/6-warping-blending/V0-data.cpp
     src/6-warping-blending/V0-warping.cpp
     src/6-warping-blending/V0-blending.cpp
     src/6-warping-blending/V0-warping-blending-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/6-warping-blending/V1-warping-blending.cu")
+    list(APPEND STAGE6_SOURCES src/6-warping-blending/V1-warping-blending.cu)
+    # Bit-exactness vs V0: nvcc would otherwise fuse a*b+c into FMA, which the CPU code does not do.
+    set_source_files_properties(src/6-warping-blending/V1-warping-blending.cu
+        PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+endif()
+add_library(stage6_warping_blending STATIC ${STAGE6_SOURCES})
 target_link_libraries(stage6_warping_blending PUBLIC stage5_homography)
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test_v1_stage6.cpp")
+    add_executable(test_v1_stage6
+        tests/stage6/test_v1_stage6.cpp
+    )
+    target_link_libraries(test_v1_stage6 PRIVATE stage6_warping_blending cuda_foundation)
+endif()
 
 # ==============================================================================
 # Unified CLI & Benchmark Executable: stitch
