@@ -42,25 +42,25 @@ __global__ void v1_brief_describe_kernel(
     DeviceDescriptor* __restrict__ d_descriptors,
     std::uint8_t* __restrict__ d_valid
 ) {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= num_keypoints) {
         return;
     }
 
-    const DeviceKeypoint kp = d_keypoints[idx];
+    DeviceKeypoint kp = d_keypoints[idx];
     if (!isfinite(kp.x) || !isfinite(kp.y)) {
         d_valid[idx] = 0;
         return;
     }
 
-    const int kx = static_cast<int>(roundf(kp.x));
-    const int ky = static_cast<int>(roundf(kp.y));
+    int kx = static_cast<int>(roundf(kp.x));
+    int ky = static_cast<int>(roundf(kp.y));
 
     bool apply_rotation = false;
     float c = 1.0f;
     float s = 0.0f;
     if (use_keypoint_angle && d_angles != nullptr) {
-        const float angle = d_angles[idx];
+        float angle = d_angles[idx];
         if (fabsf(angle) > 1e-6f) {
             apply_rotation = true;
             c = cosf(angle);
@@ -71,7 +71,7 @@ __global__ void v1_brief_describe_kernel(
     std::uint32_t words[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
     for (int i = 0; i < num_tests; ++i) {
-        const DeviceBriefPair pair = d_pattern[i];
+        DeviceBriefPair pair = d_pattern[i];
 
         int p1_x = 0;
         int p1_y = 0;
@@ -98,8 +98,8 @@ __global__ void v1_brief_describe_kernel(
             }
         }
 
-        const std::uint8_t val1 = d_gray[p1_y * width + p1_x];
-        const std::uint8_t val2 = d_gray[p2_y * width + p2_x];
+        std::uint8_t val1 = d_gray[p1_y * width + p1_x];
+        std::uint8_t val2 = d_gray[p2_y * width + p2_x];
 
         if (val1 < val2 && i < 256) {
             words[i >> 5] |= (1u << (i & 31));
@@ -125,36 +125,36 @@ Stage3Output V1_description_BRIEF(
     }
 
     // 1. Generate deterministic sampling pattern on Host (identical to V0)
-    const auto p_start = std::chrono::high_resolution_clock::now();
-    const BriefPattern pattern = V0__description_generate_pattern(config);
-    const auto p_end = std::chrono::high_resolution_clock::now();
+    auto p_start = std::chrono::high_resolution_clock::now();
+    BriefPattern pattern = V0__description_generate_pattern(config);
+    auto p_end = std::chrono::high_resolution_clock::now();
     output.timing.pattern_ms =
         std::chrono::duration<double, std::milli>(p_end - p_start).count();
 
-    const int num_keypoints = static_cast<int>(input.keypoints.size());
-    const int num_tests = static_cast<int>(pattern.tests.size());
+    std::size_t num_keypoints = input.keypoints.size();
+    std::size_t num_tests = pattern.tests.size();
 
     // 2. Prepare flat host buffers
     const FlatImage flat_gray = flattenGrayImage(input.image);
 
-    std::vector<DeviceKeypoint> h_keypoints(static_cast<std::size_t>(num_keypoints));
+    std::vector<DeviceKeypoint> h_keypoints(num_keypoints);
     std::vector<float> h_angles;
     if (config.use_keypoint_angle) {
-        h_angles.resize(static_cast<std::size_t>(num_keypoints));
+        h_angles.resize(num_keypoints);
     }
 
-    for (int i = 0; i < num_keypoints; ++i) {
-        const Keypoint& kp = input.keypoints[static_cast<std::size_t>(i)];
-        h_keypoints[static_cast<std::size_t>(i)] = DeviceKeypoint{ kp.x, kp.y, kp.response };
+    for (std::size_t i = 0; i < num_keypoints; ++i) {
+        const Keypoint& kp = input.keypoints[i];
+        h_keypoints[i] = DeviceKeypoint{ kp.x, kp.y, kp.response };
         if (config.use_keypoint_angle) {
-            h_angles[static_cast<std::size_t>(i)] = kp.angle;
+            h_angles[i] = kp.angle;
         }
     }
 
-    std::vector<DeviceBriefPair> h_pattern(static_cast<std::size_t>(num_tests));
-    for (int i = 0; i < num_tests; ++i) {
-        const BriefTestPair& pair = pattern.tests[static_cast<std::size_t>(i)];
-        h_pattern[static_cast<std::size_t>(i)] = DeviceBriefPair{
+    std::vector<DeviceBriefPair> h_pattern(num_tests);
+    for (std::size_t i = 0; i < num_tests; ++i) {
+        const BriefTestPair& pair = pattern.tests[i];
+        h_pattern[i] = DeviceBriefPair{
             pair.first.x, pair.first.y,
             pair.second.x, pair.second.y
         };
@@ -177,12 +177,14 @@ Stage3Output V1_description_BRIEF(
     DeviceBuffer<DeviceBriefPair> d_pattern;
     d_pattern.copyFromHost(h_pattern.data(), h_pattern.size(), transfer_ms);
 
-    DeviceBuffer<DeviceDescriptor> d_descriptors(static_cast<std::size_t>(num_keypoints));
-    DeviceBuffer<std::uint8_t> d_valid(static_cast<std::size_t>(num_keypoints));
+    DeviceBuffer<DeviceDescriptor> d_descriptors(num_keypoints);
+    DeviceBuffer<std::uint8_t> d_valid(num_keypoints);
 
     // 4. Launch 1D Basic CUDA kernel (1 thread per keypoint)
-    const int grid_size = cudaDivUp(num_keypoints, kBriefBlockSize);
-    const bool reject_border = (config.border_mode == BriefBorderMode::Reject);
+    int num_keypoints_i32 = static_cast<int>(num_keypoints);
+    int num_tests_i32 = static_cast<int>(num_tests);
+    int grid_size = cudaDivUp(num_keypoints_i32, kBriefBlockSize);
+    bool reject_border = (config.border_mode == BriefBorderMode::Reject);
 
     CudaEventTimer kernel_timer;
     kernel_timer.start();
@@ -192,20 +194,20 @@ Stage3Output V1_description_BRIEF(
         flat_gray.height,
         d_keypoints.data(),
         config.use_keypoint_angle ? d_angles.data() : nullptr,
-        num_keypoints,
+        num_keypoints_i32,
         d_pattern.data(),
-        num_tests,
+        num_tests_i32,
         config.use_keypoint_angle,
         reject_border,
         d_descriptors.data(),
         d_valid.data()
     );
     CUDA_CHECK_LAST_KERNEL();
-    const double kernel_ms = kernel_timer.stopMs();
+    double kernel_ms = kernel_timer.stopMs();
 
     // 5. Download descriptors and validity flags to Host
-    std::vector<DeviceDescriptor> h_descriptors(static_cast<std::size_t>(num_keypoints));
-    std::vector<std::uint8_t> h_valid(static_cast<std::size_t>(num_keypoints), 0);
+    std::vector<DeviceDescriptor> h_descriptors(num_keypoints);
+    std::vector<std::uint8_t> h_valid(num_keypoints, 0);
 
     d_descriptors.copyToHost(h_descriptors.data(), h_descriptors.size(), transfer_ms);
     d_valid.copyToHost(h_valid.data(), h_valid.size(), transfer_ms);
@@ -215,21 +217,21 @@ Stage3Output V1_description_BRIEF(
     }
 
     // 6. Compact valid keypoints in original order and count border rejections
-    output.descriptors.reserve(static_cast<std::size_t>(num_keypoints));
+    output.descriptors.reserve(num_keypoints);
     std::size_t skipped = 0;
 
-    for (int i = 0; i < num_keypoints; ++i) {
-        if (h_valid[static_cast<std::size_t>(i)] == 0) {
+    for (std::size_t i = 0; i < num_keypoints; ++i) {
+        if (h_valid[i] == 0) {
             ++skipped;
             continue;
         }
         BriefDescriptor desc{};
-        const DeviceDescriptor& dev_desc = h_descriptors[static_cast<std::size_t>(i)];
+        const DeviceDescriptor& dev_desc = h_descriptors[i];
         for (std::size_t w = 0; w < BriefDescriptor::kWordCount; ++w) {
             desc.words[w] = dev_desc.words[w];
         }
         output.descriptors.push_back(
-            DescribedKeypoint{ input.keypoints[static_cast<std::size_t>(i)], desc }
+            DescribedKeypoint{ input.keypoints[i], desc }
         );
     }
 
