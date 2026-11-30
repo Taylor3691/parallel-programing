@@ -1,0 +1,131 @@
+{
+  "pair_id": "site_06_pair_01",
+  "site_id": "site_06",
+  "site": "Khán đài sân vận động",
+  "category": "challenging",
+  "difficulty_level": "level_2_challenging",
+  "size": "medium",
+  "pair_resolution": "1920x1080",
+  "pair_width": 1920,
+  "pair_height": 1080,
+  "gt_resolution": "3840x2160",
+  "gt_width": 3840,
+  "gt_height": 2160,
+  "gt_image": "gt/medium/challenging/site_06_pair_01_gt_3840x2160.jpg",
+  "gt_json": "gt/medium/challenging/site_06_pair_01_gt_3840x2160.json",
+  "left_image": "processed/medium/challenging/site_06_pair_01_left_1920x1080.jpg",
+  "right_image": "processed/medium/challenging/site_06_pair_01_right_1920x1080.jpg",
+  "crop_box_a_in_gt": [
+    301,
+    540,
+    2221,
+    1620
+  ],
+  "quad_b_in_gt": [
+    [
+      1709.4998,
+      708.0564
+    ],
+    [
+      3430.2873,
+      506.6069
+    ],
+    [
+      3561.689,
+      1559.246
+    ],
+    [
+      1645.2919,
+      1686.0567
+    ]
+  ],
+  "overlap_pct": 26.0,
+  "homography_b_to_a": [
+    [
+      0.7621443016691145,
+      -0.17962524255253418,
+      1408.4998779296875
+    ],
+    [
+      -0.10354035580440703,
+      0.8039899674273076,
+      168.05645751953125
+    ],
+    [
+      -4.300219033445416e-05,
+      -8.935432213710715e-05,
+      1.0
+    ]
+  ],
+  "homography_b_to_gt": [
+    [
+      0.7492006423784439,
+      -0.20652089351580344,
+      1709.4998779296875
+    ],
+    [
+      -0.12676153858501227,
+      0.7557386334732696,
+      708.0564575195312
+    ],
+    [
+      -4.300219033445416e-05,
+      -8.935432213710715e-05,
+      1.0
+    ]
+  ],
+  "translation_a_to_gt": [
+    [
+      1.0,
+      0.0,
+      301.0
+    ],
+    [
+      0.0,
+      1.0,
+      540.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "synthetic_params": {
+    "seed": 20261607,
+    "difficulty_level": "level_2_challenging",
+    "target_overlap": 0.3134,
+    "dx_norm": 0.6866,
+    "dy_norm": 0.0289,
+    "rotation_deg": -4.582,
+    "scale": 0.96,
+    "corner_jitter_norm": [
+      [
+        0.04702,
+        0.03706
+      ],
+      [
+        -0.01317,
+        -0.0132
+      ],
+      [
+        0.01217,
+        0.00542
+      ],
+      [
+        -0.02952,
+        -0.01343
+      ]
+    ],
+    "photometric_alpha": 0.9152,
+    "photometric_beta": -8.018,
+    "vignette_strength": 0.1247,
+    "blur_sigma": 0.65,
+    "noise_sigma": 4.0,
+    "jpeg_quality_left": 95,
+    "jpeg_quality_right": 90,
+    "noise_seed_for_size": 20262616
+  },
+  "left_sha256": "35d2957f76bb2b2225dcec6558a849e49986993efe40f55277213b67a60ef929",
+  "right_sha256": "66295ac3d6071140b3e152db65fdfe64fde9bbb9ae769972eeb8b753314150e9"
+}

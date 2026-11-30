@@ -1,0 +1,26 @@
+{
+  "pair_id": "site_03_pair_01",
+  "site_id": "site_03",
+  "site": "Sân bóng rổ",
+  "size": "small",
+  "category": "challenging",
+  "resolution": "2560x1440",
+  "width": 2560,
+  "height": 1440,
+  "raw_gt": "raw/challenging/site_03/pair_01/site_03_pair_01_gt_raw.jpg",
+  "original_filename": "IMG_20261025_071624.jpg",
+  "raw_width": 3264,
+  "raw_height": 2448,
+  "capture_time": "2026-10-25T07:16:24",
+  "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+  "crop_box": [
+    0,
+    306,
+    3264,
+    2142
+  ],
+  "resize_scale": 0.784314,
+  "upscaled": false,
+  "file_size_mb": 1.57,
+  "sha256": "31ee8aa0b8f0a6b7278d747dc2ec2f9a5245db769890fda31389f5411c48b646"
+}

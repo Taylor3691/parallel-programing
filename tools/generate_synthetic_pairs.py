@@ -1,7 +1,11 @@
 """
 @file generate_synthetic_pairs.py
-@brief Generate synthetic (left, right) stereo/panorama pairs with known ground-truth
-       homography H_gt (B -> A) and crop coordinates of image A from datasets/gt/.
+@brief Generate 16:9 Ground Truth images (`datasets/gt/`) from `datasets/raw/` and
+       synthetic (left, right) stereo/panorama pairs (`datasets/processed/`) at exact
+       assignment resolutions:
+         - small : pair 1280x720  <-> GT 2560x1440
+         - medium: pair 1920x1080 <-> GT 3840x2160
+         - large : pair 3840x2160 <-> GT 7680x4320
 """
 from __future__ import annotations
 
@@ -9,23 +13,149 @@ import csv
 import hashlib
 import json
 import math
+import shutil
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASETS_DIR = ROOT / "datasets"
-GT_META_PATH = DATASETS_DIR / "gt" / "gt_metadata.csv"
+GT_DIR = DATASETS_DIR / "gt"
+PROCESSED_DIR = DATASETS_DIR / "processed"
+GT_META_PATH = GT_DIR / "gt_metadata.csv"
 
-# Pair resolution is exactly 0.5x of GT resolution (16:9, exact 2:3:6 scaling across small/medium/large)
+# Pair resolution is exactly 0.5x of GT resolution so stitched panoramas align 1:1
+# inside GT while pairs match assignment specs: 1280x720 / 1920x1080 / 3840x2160.
 PAIR_SCALE = 0.5
+SIZE_ORDER = ["small", "medium", "large"]
 SIZE_RANK = {"small": 0, "medium": 1, "large": 2}
+GT_TARGET_RES = {
+    "small": (2560, 1440),
+    "medium": (3840, 2160),
+    "large": (7680, 4320),
+}
 
 # Base deterministic seed for reproducibility across runs
 BASE_SEED = 20261025
+
+# Static site definitions matching datasets/raw/
+SITES: list[dict[str, Any]] = [
+    {
+        "pair_id": "site_01_pair_01",
+        "site_id": "site_01",
+        "site": "Sân pickleball",
+        "category": "standard",
+        "raw_gt": "raw/standard/site_01/pair_01/site_01_pair_01_gt_raw.jpg",
+        "original_filename": "Bản sao của IMG_20261011_064446.jpg",
+        "capture_time": "2026-10-11T06:44:46",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 1184, 3072, 2912],
+        "apply_exif_transpose": False,  # EXIF orientation=0 invalid; pixels already upright
+        "base_capture_note": "Quan sát trực quan: sân pickleball, ảnh gốc chụp dọc, ngược nắng và flare; EXIF orientation=0 không hợp lệ, giữ nguyên ảnh dọc đúng chiều.",
+        "failure_reason": "",
+    },
+    {
+        "pair_id": "site_02_pair_01",
+        "site_id": "site_02",
+        "site": "Sân vận động",
+        "category": "standard",
+        "raw_gt": "raw/standard/site_02/pair_01/site_02_pair_01_gt_raw.jpg",
+        "original_filename": "Bản sao của IMG_20261011_070015.jpg",
+        "capture_time": "2026-10-11T07:00:16",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 384, 4096, 2688],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: ngoài trời buổi sáng, khán đài sân vận động, ánh sáng thuận và bầu trời rõ.",
+        "failure_reason": "",
+    },
+    {
+        "pair_id": "site_03_pair_01",
+        "site_id": "site_03",
+        "site": "Sân bóng rổ",
+        "category": "challenging",
+        "raw_gt": "raw/challenging/site_03/pair_01/site_03_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_071624.jpg",
+        "capture_time": "2026-10-25T07:16:24",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: sân bóng rổ ngoài trời, ngược sáng mạnh kèm lóa nắng (flare), tán cây tối và độ tương phản cao.",
+        "failure_reason": "Nguy cơ dự kiến: ngược sáng mạnh và flare làm mất chi tiết cục bộ và sai lệch tương phản.",
+    },
+    {
+        "pair_id": "site_04_pair_01",
+        "site_id": "site_04",
+        "site": "Ngoài sân nhà thi đấu",
+        "category": "standard",
+        "raw_gt": "raw/standard/site_04/pair_01/site_04_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_071803.jpg",
+        "capture_time": "2026-10-25T07:18:03",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: ngoài sân trước nhà thi đấu mái vòm, cây ở tiền cảnh và mặt tiền tòa nhà ở hậu cảnh.",
+        "failure_reason": "",
+    },
+    {
+        "pair_id": "site_05_pair_01",
+        "site_id": "site_05",
+        "site": "Đường chạy",
+        "category": "standard",
+        "raw_gt": "raw/standard/site_05/pair_01/site_05_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_071911.jpg",
+        "capture_time": "2026-10-25T07:19:11",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: lối đi/đường chạy giữa bãi cỏ và hàng cây ngoài trời, ánh sáng buổi sáng rõ.",
+        "failure_reason": "",
+    },
+    {
+        "pair_id": "site_06_pair_01",
+        "site_id": "site_06",
+        "site": "Khán đài sân vận động",
+        "category": "challenging",
+        "raw_gt": "raw/challenging/site_06/pair_01/site_06_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_071958.jpg",
+        "capture_time": "2026-10-25T07:19:58",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: khán đài sân vận động ngoài trời, chụp trực diện mặt trời gây chói sáng và flare mạnh.",
+        "failure_reason": "Nguy cơ dự kiến: chói mặt trời trực diện gây bão hòa vùng trời và suy giảm đặc trưng vùng khán đài.",
+    },
+    {
+        "pair_id": "site_07_pair_01",
+        "site_id": "site_07",
+        "site": "Ngoài đường",
+        "category": "challenging",
+        "raw_gt": "raw/challenging/site_07/pair_01/site_07_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_082131.jpg",
+        "capture_time": "2026-10-25T08:21:31",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: ngoài đường trước cổng cơ quan, có ô tô, người đi bộ chuyển động và hai thân cây lớn ở tiền cảnh.",
+        "failure_reason": "Nguy cơ dự kiến: vật thể chuyển động (xe, người đi bộ) và chênh lệch độ sâu mạnh từ thân cây tiền cảnh.",
+    },
+    {
+        "pair_id": "site_08_pair_01",
+        "site_id": "site_08",
+        "site": "Lối đi hàng cây",
+        "category": "standard",
+        "raw_gt": "raw/standard/site_08/pair_01/site_08_pair_01_gt_raw.jpg",
+        "original_filename": "IMG_20261025_082406.jpg",
+        "capture_time": "2026-10-25T08:24:06",
+        "capture_time_basis": "EXIF camera-local time; timezone not recorded",
+        "crop_box": [0, 306, 3264, 2142],
+        "apply_exif_transpose": True,
+        "base_capture_note": "Quan sát trực quan: lối đi đối xứng giữa hai hàng cây xanh trong sân trường, có vùng nắng và bóng râm xen kẽ.",
+        "failure_reason": "",
+    },
+]
 
 
 def sha256_file(path: Path) -> str:
@@ -36,18 +166,116 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def sample_site_transform_spec(site_id: str, category: str) -> dict[str, Any]:
-    """Sample deterministic normalized transform parameters for one site.
+def generate_gt_images() -> list[dict[str, Any]]:
+    """Regenerate datasets/gt/{small,medium,large} from datasets/raw/ at 2560x1440 / 3840x2160 / 7680x4320."""
+    for sz in SIZE_ORDER:
+        sz_dir = GT_DIR / sz
+        if sz_dir.exists():
+            shutil.rmtree(sz_dir)
 
-    Parameters are defined in normalized coordinates relative to (W_pair, H_pair)
-    so that small / medium / large share the exact same scene geometry.
-    """
+    gt_rows: list[dict[str, Any]] = []
+    for sz in SIZE_ORDER:
+        gt_w, gt_h = GT_TARGET_RES[sz]
+        res_str = f"{gt_w}x{gt_h}"
+        for s in SITES:
+            raw_path = DATASETS_DIR / s["raw_gt"]
+            with Image.open(raw_path) as im_raw:
+                if s["apply_exif_transpose"]:
+                    im_raw = ImageOps.exif_transpose(im_raw)
+                im_rgb = im_raw.convert("RGB")
+                raw_w, raw_h = im_rgb.size
+                x0, y0, x1, y1 = s["crop_box"]
+                crop_w, crop_h = x1 - x0, y1 - y0
+                assert crop_w * 9 == crop_h * 16, f"Crop {crop_w}x{crop_h} is not 16:9"
+                cropped = im_rgb.crop((x0, y0, x1, y1))
+                resized = cropped.resize((gt_w, gt_h), Image.Resampling.LANCZOS)
+
+            out_dir = GT_DIR / sz / s["category"]
+            out_dir.mkdir(parents=True, exist_ok=True)
+            gt_img_rel = f"gt/{sz}/{s['category']}/{s['pair_id']}_gt_{res_str}.jpg"
+            gt_json_rel = f"gt/{sz}/{s['category']}/{s['pair_id']}_gt_{res_str}.json"
+            gt_img_path = DATASETS_DIR / gt_img_rel
+            gt_json_path = DATASETS_DIR / gt_json_rel
+
+            resized.save(gt_img_path, format="JPEG", quality=95, subsampling=0)
+            file_mb = round(gt_img_path.stat().st_size / (1024.0 ** 2), 2)
+            resize_scale = gt_w / float(crop_w)
+            upscaled = resize_scale > 1.0001
+
+            capture_note = s["base_capture_note"]
+            if upscaled:
+                capture_note += (
+                    f" Bản {sz} phóng {resize_scale:.2f} lần từ crop {crop_w}x{crop_h};"
+                    " không tạo thêm chi tiết thật."
+                )
+
+            gt_payload = {
+                "pair_id": s["pair_id"],
+                "site_id": s["site_id"],
+                "site": s["site"],
+                "size": sz,
+                "category": s["category"],
+                "resolution": res_str,
+                "width": gt_w,
+                "height": gt_h,
+                "raw_gt": s["raw_gt"],
+                "original_filename": s["original_filename"],
+                "raw_width": raw_w,
+                "raw_height": raw_h,
+                "capture_time": s["capture_time"],
+                "capture_time_basis": s["capture_time_basis"],
+                "crop_box": s["crop_box"],
+                "resize_scale": round(resize_scale, 6),
+                "upscaled": upscaled,
+                "file_size_mb": file_mb,
+                "sha256": sha256_file(gt_img_path),
+            }
+            gt_json_path.write_text(
+                json.dumps(gt_payload, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+            gt_rows.append(
+                {
+                    "pair_id": s["pair_id"],
+                    "site_id": s["site_id"],
+                    "site": s["site"],
+                    "category": s["category"],
+                    "size": sz,
+                    "resolution": res_str,
+                    "width": gt_w,
+                    "height": gt_h,
+                    "gt_image": gt_img_rel,
+                    "gt_json": gt_json_rel,
+                    "raw_gt": s["raw_gt"],
+                    "original_filename": s["original_filename"],
+                    "capture_time": s["capture_time"],
+                    "capture_time_basis": s["capture_time_basis"],
+                    "crop_box": json.dumps(s["crop_box"]),
+                    "resize_scale": f"{resize_scale:.6f}",
+                    "upscaled": "true" if upscaled else "false",
+                    "file_size_mb": file_mb,
+                    "capture_note": capture_note,
+                    "failure_reason": s["failure_reason"],
+                }
+            )
+
+    fieldnames = list(gt_rows[0].keys())
+    with GT_META_PATH.open("w", encoding="utf-8-sig", newline="\n") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(gt_rows)
+    print(f"Generated {len(gt_rows)} GT images + JSONs and wrote {GT_META_PATH}")
+    return gt_rows
+
+
+def sample_site_transform_spec(site_id: str, category: str) -> dict[str, Any]:
+    """Sample deterministic normalized transform parameters for one site."""
     site_num = int(site_id.split("_")[-1])
     seed = BASE_SEED + site_num * 97
     rng = np.random.default_rng(seed)
 
     if category == "standard":
-        # Level 1 (Standard): mild realistic handheld rotation/perspective + mild photometric shift
         difficulty = "level_1_standard"
         target_overlap = float(rng.uniform(0.42, 0.48))
         dy_norm = float(rng.uniform(-0.03, 0.03))
@@ -60,7 +288,6 @@ def sample_site_transform_spec(site_id: str, category: str) -> dict[str, Any]:
         jitter_limit = 0.024
         corner_jitter_norm = rng.uniform(-jitter_limit, jitter_limit, size=(4, 2)).tolist()
 
-        # Photometric shift on Right (B)
         alpha_sign = -1.0 if rng.random() < 0.5 else 1.0
         alpha = 1.0 + alpha_sign * float(rng.uniform(0.025, 0.06))
         beta_sign = -1.0 if rng.random() < 0.5 else 1.0
@@ -70,7 +297,6 @@ def sample_site_transform_spec(site_id: str, category: str) -> dict[str, Any]:
         noise_sigma = 2.5
         jpeg_quality_right = 92
     else:
-        # Level 2 (Challenging): lower overlap, stronger perspective/rotation, vignetting & blur
         difficulty = "level_2_challenging"
         target_overlap = float(rng.uniform(0.31, 0.35))
         dy_norm = float(rng.uniform(-0.05, 0.05))
@@ -125,13 +351,11 @@ def compute_geometry(
     dx_px = spec["dx_norm"] * pair_w
     dy_px = spec["dy_norm"] * pair_h
 
-    # Center the combined base span [A_left .. B_right] inside GT to maximize safety margins
     span_w = pair_w + dx_px
     x_a0 = int(round((gt_w - span_w) * 0.5))
     y_a0 = int(round((gt_h - pair_h) * 0.5))
     crop_box_a = (x_a0, y_a0, x_a0 + pair_w, y_a0 + pair_h)
 
-    # Local corners of image B: TL, TR, BR, BL
     corners_b = np.array(
         [
             [0.0, 0.0],
@@ -142,11 +366,9 @@ def compute_geometry(
         dtype=np.float64,
     )
 
-    # Center of B in GT before rotation/jitter
     cx_b = x_a0 + dx_px + (pair_w - 1) * 0.5
     cy_b = y_a0 + dy_px + (pair_h - 1) * 0.5
 
-    # Rotate + scale corners around center of B
     theta = math.radians(spec["rotation_deg"])
     c, s = math.cos(theta), math.sin(theta)
     rot_scale = spec["scale"] * np.array([[c, -s], [s, c]], dtype=np.float64)
@@ -154,12 +376,10 @@ def compute_geometry(
     centered = corners_b - np.array([(pair_w - 1) * 0.5, (pair_h - 1) * 0.5], dtype=np.float64)
     quad_b_gt = (centered @ rot_scale.T) + np.array([cx_b, cy_b], dtype=np.float64)
 
-    # Add perspective corner jitter (in pixels relative to pair dimensions)
     jitter_norm = np.array(spec["corner_jitter_norm"], dtype=np.float64)
     quad_b_gt[:, 0] += jitter_norm[:, 0] * pair_w
     quad_b_gt[:, 1] += jitter_norm[:, 1] * pair_h
 
-    # Safety check: all 4 corners of B must stay strictly inside GT (no black border artifacts)
     margin = 3.0
     if not (
         np.all(quad_b_gt[:, 0] >= margin)
@@ -171,13 +391,11 @@ def compute_geometry(
             f"Warped corners of B exceed GT bounds ({gt_w}x{gt_h}): {quad_b_gt.tolist()}"
         )
 
-    # Projective transform p_G ~ H_{B->G} * p_B
     h_b_to_gt = cv2.getPerspectiveTransform(
         corners_b.astype(np.float32), quad_b_gt.astype(np.float32)
     ).astype(np.float64)
     h_b_to_gt /= h_b_to_gt[2, 2]
 
-    # T_A maps p_A -> p_G; so H_{B->A} = T_A^{-1} * H_{B->G}
     t_a_inv = np.array(
         [
             [1.0, 0.0, -float(x_a0)],
@@ -189,7 +407,6 @@ def compute_geometry(
     h_b_to_a = t_a_inv @ h_b_to_gt
     h_b_to_a /= h_b_to_a[2, 2]
 
-    # Exact symmetric overlap percentage using polygon intersection in GT frame
     poly_a = np.array(
         [
             [x_a0, y_a0],
@@ -216,14 +433,11 @@ def apply_photometric_perturbation(
     """Apply realistic photometric/optical perturbations to image B."""
     arr = img_rgb.astype(np.float32)
 
-    # 1. Optional subtle optical blur (Level 2)
     if spec["blur_sigma"] > 0.0:
         arr = cv2.GaussianBlur(arr, (0, 0), sigmaX=spec["blur_sigma"], sigmaY=spec["blur_sigma"])
 
-    # 2. Gain (contrast) + brightness bias
     arr = arr * float(spec["photometric_alpha"]) + float(spec["photometric_beta"])
 
-    # 3. Optional radial vignetting (Level 2)
     vig = float(spec["vignette_strength"])
     if vig > 0.0:
         h, w = arr.shape[:2]
@@ -234,7 +448,6 @@ def apply_photometric_perturbation(
         mask = 1.0 - vig * r2
         arr *= mask[..., None]
 
-    # 4. Additive zero-mean Gaussian sensor noise
     noise_sigma = float(spec["noise_sigma"])
     if noise_sigma > 0.0:
         rng = np.random.default_rng(noise_seed)
@@ -245,8 +458,7 @@ def apply_photometric_perturbation(
 
 
 def build_contact_sheet(pair_records: list[dict[str, Any]]) -> None:
-    """Build contact_sheet.jpg showing all 8 small pairs (Left + Right side-by-side),
-    matching data/contact_sheet.jpg layout."""
+    """Build contact_sheet.jpg showing all 8 small pairs (Left + Right side-by-side)."""
     small_recs = sorted(
         [r for r in pair_records if r["size"] == "small"],
         key=lambda r: r["pair_id"],
@@ -282,7 +494,6 @@ def build_contact_sheet(pair_records: list[dict[str, Any]]) -> None:
         with Image.open(DATASETS_DIR / r["right_image"]) as im_r:
             sheet.paste(im_r.convert("RGB").resize((panel_w, panel_h), Image.Resampling.LANCZOS), (panel_w, y0 + header_h))
 
-        # Subtle center seam separator between Left and Right previews
         draw.line([(panel_w, y0 + header_h), (panel_w, y0 + row_h)], fill=(60, 65, 75), width=2)
 
     out_path = DATASETS_DIR / "contact_sheet.jpg"
@@ -349,8 +560,14 @@ def build_checksums() -> None:
 
 
 def main() -> None:
-    with GT_META_PATH.open("r", encoding="utf-8-sig", newline="") as f:
-        gt_rows = list(csv.DictReader(f))
+    # Step 1: Regenerate GT images at 2560x1440 / 3840x2160 / 7680x4320
+    gt_rows = generate_gt_images()
+
+    # Step 2: Clean old processed/{small,medium,large} before generating fresh pairs
+    for sz in SIZE_ORDER:
+        sz_dir = PROCESSED_DIR / sz
+        if sz_dir.exists():
+            shutil.rmtree(sz_dir)
 
     # Pre-sample one consistent normalized spec per site_id
     site_specs: dict[str, dict[str, Any]] = {}
@@ -386,7 +603,6 @@ def main() -> None:
         img_a = gt_rgb[y0:y1, x0:x1].copy()
 
         # 2. Sample Right image (B) from GT using inverse projective map H_{B->G}
-        # OpenCV WARP_INVERSE_MAP evaluates dst(x_B, y_B) = src(H_{B->G} * [x_B, y_B, 1]^T)
         img_b_clean = cv2.warpPerspective(
             gt_rgb,
             h_b_to_gt,
@@ -400,7 +616,7 @@ def main() -> None:
         img_b = apply_photometric_perturbation(img_b_clean, spec, noise_seed=noise_seed)
 
         # 4. Save Left, Right, and pair JSON in datasets/processed/{size}/{category}/
-        out_dir = DATASETS_DIR / "processed" / size / category
+        out_dir = PROCESSED_DIR / size / category
         out_dir.mkdir(parents=True, exist_ok=True)
 
         left_rel = f"processed/{size}/{category}/{pair_id}_left_{pair_res}.jpg"
@@ -456,7 +672,7 @@ def main() -> None:
             "right_sha256": sha256_file(DATASETS_DIR / right_rel),
         }
         (DATASETS_DIR / pair_json_rel).write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False),
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
 
