@@ -289,17 +289,6 @@ BriefDescriptor V0__description_compute_descriptor(
 );
 
 /**
- * @brief Validate border boundaries and compute descriptor for a single keypoint.
- */
-bool V0__description_describe_keypoint(
-    const Stage3Input& input,
-    const Keypoint& keypoint,
-    const BriefPattern& pattern,
-    const BriefConfig& config,
-    DescribedKeypoint& output
-);
-
-/**
  * @brief Top-level execution function for Stage 3 BRIEF keypoint description.
  */
 Stage3Output V0__description_BRIEF(

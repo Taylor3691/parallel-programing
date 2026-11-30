@@ -184,12 +184,16 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage2.cpp")
     target_link_libraries(test_stage2 PRIVATE stage2_keypoint_detection)
 endif()
 
-# Stage 3: Feature Description (BRIEF V0)
-add_library(stage3_description STATIC
+# Stage 3: Feature Description (BRIEF V0 + optional V1 CUDA)
+set(STAGE3_SOURCES
     src/3-description/V0-BRIEF-algorithm.cpp
     src/3-description/V0-BRIEF-config.cpp
     src/3-description/V0-BRIEF-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/3-description/V1-BRIEF.cu")
+    list(APPEND STAGE3_SOURCES src/3-description/V1-BRIEF.cu)
+endif()
+add_library(stage3_description STATIC ${STAGE3_SOURCES})
 target_link_libraries(stage3_description PUBLIC stage2_keypoint_detection)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_stage3.cpp")
@@ -202,6 +206,13 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage3.cpp")
         tests/test_stage3.cpp
     )
     target_link_libraries(test_stage3 PRIVATE stage3_description)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_v1_stage3.cpp")
+    add_executable(test_v1_stage3
+        tests/stage3/test_v1_stage3.cpp
+    )
+    target_link_libraries(test_v1_stage3 PRIVATE stage3_description cuda_foundation)
 endif()
 
 # Stage 4: Feature Matching (Brute-Force Hamming V0)
