@@ -216,12 +216,16 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test
 endif()
 
 # Stage 4: Feature Matching (Brute-Force Hamming V0)
-add_library(stage4_matching STATIC
+set(STAGE4_SOURCES
     src/4-matching/V0-data.cpp
     src/4-matching/V0-hamming-distance.cpp
     src/4-matching/V0-bruteforce.cpp
     src/4-matching/V0-matching-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching/V1-matching.cu")
+    list(APPEND STAGE4_SOURCES src/4-matching/V1-matching.cu)
+endif()
+add_library(stage4_matching STATIC ${STAGE4_SOURCES})
 target_link_libraries(stage4_matching PUBLIC stage3_description)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_stage4.cpp")
@@ -234,6 +238,13 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage4.cpp")
         tests/test_stage4.cpp
     )
     target_link_libraries(test_stage4 PRIVATE stage4_matching)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_v1_stage4.cpp")
+    add_executable(test_v1_stage4
+        tests/stage4/test_v1_stage4.cpp
+    )
+    target_link_libraries(test_v1_stage4 PRIVATE stage4_matching cuda_foundation)
 endif()
 
 # Executable demo Stage 4 (Matching)
