@@ -127,13 +127,17 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_image.cpp")
     target_link_libraries(test_image PRIVATE image_base)
 endif()
 
-# Stage 1: Preprocessing
-add_library(stage1_preprocessing STATIC
+# Stage 1: Preprocessing (V0 + optional V1 CUDA)
+set(STAGE1_SOURCES
     src/1-preprocessing/V0-data.cpp
     src/1-preprocessing/V0-grayscale.cpp
     src/1-preprocessing/V0-bluring.cpp
     src/1-preprocessing/V0-preprocessing-controller.cpp
 )
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing/V1-preprocessing.cu")
+    list(APPEND STAGE1_SOURCES src/1-preprocessing/V1-preprocessing.cu)
+endif()
+add_library(stage1_preprocessing STATIC ${STAGE1_SOURCES})
 target_link_libraries(stage1_preprocessing PUBLIC image_base)
 
 # Executable demo Stage 1
@@ -154,6 +158,13 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage1.cpp")
         tests/test_stage1.cpp
     )
     target_link_libraries(test_stage1 PRIVATE stage1_preprocessing)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v1_stage1.cpp")
+    add_executable(test_v1_stage1
+        tests/stage1/test_v1_stage1.cpp
+    )
+    target_link_libraries(test_v1_stage1 PRIVATE stage1_preprocessing cuda_foundation)
 endif()
 
 # Stage 2: Keypoint Detection (FAST V0)
