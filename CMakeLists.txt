@@ -160,6 +160,13 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage1.cpp")
     target_link_libraries(test_stage1 PRIVATE stage1_preprocessing)
 endif()
 
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v1_stage1.cpp")
+    add_executable(test_v1_stage1
+        tests/stage1/test_v1_stage1.cpp
+    )
+    target_link_libraries(test_v1_stage1 PRIVATE stage1_preprocessing cuda_foundation)
+endif()
+
 # Stage 2: Keypoint Detection (FAST V0 + optional V1 CUDA)
 set(STAGE2_SOURCES
     src/2-keypoint-detection/V0-data.cpp
@@ -338,6 +345,7 @@ endif()
 add_executable(stitch
     src/main.cpp
     src/pipeline/v0_pipeline_runner.cpp
+    src/pipeline/v1_pipeline_runner.cpp
     src/benchmark/benchmark_harness.cpp
 )
 target_link_libraries(stitch PRIVATE
@@ -359,6 +367,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
     add_executable(test_benchmark
         tests/test_benchmark.cpp
         src/pipeline/v0_pipeline_runner.cpp
+        src/pipeline/v1_pipeline_runner.cpp
         src/benchmark/benchmark_harness.cpp
     )
     target_link_libraries(test_benchmark PRIVATE

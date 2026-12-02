@@ -35,9 +35,10 @@ public:
     DeviceBuffer& operator=(const DeviceBuffer&) = delete;
 
     DeviceBuffer(DeviceBuffer&& other) noexcept
-        : m_ptr(other.m_ptr), m_count(other.m_count) {
+        : m_ptr(other.m_ptr), m_count(other.m_count), m_capacity(other.m_capacity) {
         other.m_ptr = nullptr;
         other.m_count = 0;
+        other.m_capacity = 0;
     }
 
     DeviceBuffer& operator=(DeviceBuffer&& other) noexcept {
@@ -45,14 +46,16 @@ public:
             release();
             m_ptr = other.m_ptr;
             m_count = other.m_count;
+            m_capacity = other.m_capacity;
             other.m_ptr = nullptr;
             other.m_count = 0;
+            other.m_capacity = 0;
         }
         return *this;
     }
 
     void allocate(std::size_t count) {
-        if (count == m_count && (count == 0 || m_ptr != nullptr)) {
+        if (count == m_count && count == m_capacity && (count == 0 || m_ptr != nullptr)) {
             return;
         }
         release();
@@ -61,6 +64,25 @@ public:
         }
         CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&m_ptr), count * sizeof(T)));
         m_count = count;
+        m_capacity = count;
+    }
+
+    /**
+     * @brief Ensures device buffer holds at least `count` elements without reallocating when capacity suffices.
+     *        Eliminates repeated cudaMalloc/cudaFree overhead across benchmark repetitions (V2+).
+     */
+    void reserve(std::size_t count) {
+        if (count <= m_capacity && (count == 0 || m_ptr != nullptr)) {
+            m_count = count;
+            return;
+        }
+        release();
+        if (count == 0) {
+            return;
+        }
+        CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&m_ptr), count * sizeof(T)));
+        m_count = count;
+        m_capacity = count;
     }
 
     void release() noexcept {
@@ -68,6 +90,7 @@ public:
             cudaFree(m_ptr);
             m_ptr = nullptr;
             m_count = 0;
+            m_capacity = 0;
         }
     }
 
@@ -110,15 +133,48 @@ public:
         transferMsAcc += timer.stopMs(stream);
     }
 
+    /**
+     * @brief Non-blocking async H2D copy on the given CUDA stream (no event creation or host sync).
+     */
+    void copyFromHostAsync(const T* hostPtr, std::size_t count, cudaStream_t stream = 0) {
+        if (count == 0) {
+            m_count = 0;
+            return;
+        }
+        if (hostPtr == nullptr) {
+            throw std::invalid_argument("DeviceBuffer::copyFromHostAsync received null hostPtr");
+        }
+        reserve(count);
+        CUDA_CHECK(cudaMemcpyAsync(m_ptr, hostPtr, count * sizeof(T), cudaMemcpyHostToDevice, stream));
+    }
+
+    /**
+     * @brief Non-blocking async D2H copy on the given CUDA stream (no event creation or host sync).
+     */
+    void copyToHostAsync(T* hostPtr, std::size_t count, cudaStream_t stream = 0) const {
+        if (count == 0) {
+            return;
+        }
+        if (hostPtr == nullptr) {
+            throw std::invalid_argument("DeviceBuffer::copyToHostAsync received null hostPtr");
+        }
+        if (count > m_capacity) {
+            throw std::out_of_range("DeviceBuffer::copyToHostAsync count exceeds allocated capacity");
+        }
+        CUDA_CHECK(cudaMemcpyAsync(hostPtr, m_ptr, count * sizeof(T), cudaMemcpyDeviceToHost, stream));
+    }
+
     T* data() noexcept { return m_ptr; }
     const T* data() const noexcept { return m_ptr; }
     std::size_t size() const noexcept { return m_count; }
+    std::size_t capacity() const noexcept { return m_capacity; }
     std::size_t byteSize() const noexcept { return m_count * sizeof(T); }
     bool empty() const noexcept { return m_count == 0 || m_ptr == nullptr; }
 
 private:
     T* m_ptr = nullptr;
     std::size_t m_count = 0;
+    std::size_t m_capacity = 0;
 };
 
 // =========================================================================

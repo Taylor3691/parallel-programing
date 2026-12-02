@@ -44,7 +44,7 @@ struct CliOptions {
            << "Required options:\n"
            << "  --version <0|1|...> Implementation version:\n"
            << "                        0: V0 - Sequential CPU (Single-thread reference)\n"
-           << "                        1: V1 - Basic CUDA (Upcoming)\n"
+           << "                        1: V1 - Basic CUDA (6-stage GPU kernels)\n"
            << "                        2+: V2/V3 - Optimized CUDA (Upcoming)\n\n"
            << "Optional options:\n"
            << "  --runs <N>          Number of timed benchmark repetitions (default: 5)\n"

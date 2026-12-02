@@ -57,17 +57,26 @@ struct StageTimings {
 
     // Memory transfer metrics (for GPU versions, 0.0 for CPU V0)
     double host_device_transfer_ms = 0.0;
+    double s1_transfer_ms = 0.0;
+    double s2_transfer_ms = 0.0;
+    double s3_transfer_ms = 0.0;
+    double s4_transfer_ms = 0.0;
+    double s5_transfer_ms = 0.0;
+    double s6_transfer_ms = 0.0;
 
-    // Total pure processing / kernel time (excluding disk I/O)
+    // Host-side glue overhead outside CUDA kernel/transfer timers (flatten/unflatten, cudaMalloc/Free, host repacking)
+    double host_overhead_ms = 0.0;
+
+    // Total pure processing / pipeline time (excluding disk I/O)
     double total_kernel_ms = 0.0;
 
     /**
-     * @brief Sum of all stage times.
+     * @brief Sum of all stage compute times, transfers, and host glue overhead.
      */
     double sumStages() const {
         return stage1_prep_ms + stage2_fast_ms + stage3_brief_ms +
                stage4_matching_ms + stage5_homography_ms + stage6_warping_ms +
-               host_device_transfer_ms;
+               host_device_transfer_ms + host_overhead_ms;
     }
 };
 
@@ -113,6 +122,13 @@ inline const std::vector<TimingField>& stageTimingFields() {
         {"s6_warping_ms",           "Inverse bilinear warping",                    1, &StageTimings::s6_warping_ms},
         {"s6_blending_ms",          "Feather blending",                            1, &StageTimings::s6_blending_ms},
         {"host_device_transfer_ms", "Host-Device Transfer (CUDA)",                 0, &StageTimings::host_device_transfer_ms},
+        {"s1_transfer_ms",          "Stage 1 transfer (H2D+D2H)",                  1, &StageTimings::s1_transfer_ms},
+        {"s2_transfer_ms",          "Stage 2 transfer (H2D+D2H)",                  1, &StageTimings::s2_transfer_ms},
+        {"s3_transfer_ms",          "Stage 3 transfer (H2D+D2H)",                  1, &StageTimings::s3_transfer_ms},
+        {"s4_transfer_ms",          "Stage 4 transfer (H2D+D2H)",                  1, &StageTimings::s4_transfer_ms},
+        {"s5_transfer_ms",          "Stage 5 transfer (H2D+D2H)",                  1, &StageTimings::s5_transfer_ms},
+        {"s6_transfer_ms",          "Stage 6 transfer (H2D+D2H)",                  1, &StageTimings::s6_transfer_ms},
+        {"host_overhead_ms",        "Host Glue Overhead (flatten/alloc)",          0, &StageTimings::host_overhead_ms},
         {"total_kernel_ms",         "Total Processing Time",                       0, &StageTimings::total_kernel_ms},
     };
     return fields;
