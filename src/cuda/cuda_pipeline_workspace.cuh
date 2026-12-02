@@ -158,6 +158,7 @@ struct V2PipelineEvents {
 
     // Stage 6 timing pairs
     V2EventPair s6_wall;
+    V2EventPair s6_mask_b;
     V2EventPair s6_warpA;
     V2EventPair s6_warpB;
     V2EventPair s6_dtA;
@@ -195,6 +196,7 @@ struct V2PipelineEvents {
         s5_d2h_meta.create(); s5_d2h_H.create();
 
         s6_wall.create();
+        s6_mask_b.create();
         s6_warpA.create(); s6_warpB.create();
         s6_dtA.create(); s6_dtB.create();
         s6_blend.create(); s6_d2h.create();
@@ -228,6 +230,7 @@ struct V2PipelineEvents {
         s5_d2h_meta.destroy(); s5_d2h_H.destroy();
 
         s6_wall.destroy();
+        s6_mask_b.destroy();
         s6_warpA.destroy(); s6_warpB.destroy();
         s6_dtA.destroy(); s6_dtB.destroy();
         s6_blend.destroy(); s6_d2h.destroy();
@@ -261,6 +264,7 @@ struct V2PipelineEvents {
         s5_d2h_meta.reset(); s5_d2h_H.reset();
 
         s6_wall.reset();
+        s6_mask_b.reset();
         s6_warpA.reset(); s6_warpB.reset();
         s6_dtA.reset(); s6_dtB.reset();
         s6_blend.reset(); s6_d2h.reset();
@@ -374,8 +378,10 @@ public:
     DeviceBuffer<std::uint8_t> d_warped_b;
     DeviceBuffer<std::uint8_t> d_mask_a;
     DeviceBuffer<std::uint8_t> d_mask_b;
+    DeviceBuffer<std::uint8_t> d_mask_b_T;   // V3: transposed mask_b (W_c x H_c) for coalesced Row-DT
     DeviceBuffer<int> d_dist_a;
     DeviceBuffer<int> d_dist_b;
+    DeviceBuffer<int> d_dist_b_T;            // V3: transposed dist_b (W_c x H_c) for coalesced Row-DT
     DeviceBuffer<std::uint8_t> d_pano;
     PinnedBuffer<std::uint8_t> h_pano;
 
@@ -496,6 +502,62 @@ public:
         d_mask_a.reserve(pixel_count);
         d_mask_b.reserve(pixel_count);
         d_dist_a.reserve(pixel_count);
+        d_dist_b.reserve(pixel_count);
+        d_pano.reserve(rgb_bytes);
+        h_pano.reserve(rgb_bytes);
+    }
+
+    /**
+     * @brief Ensures Stage 6 V3 buffers hold `pixel_count` canvas pixels using only 13 bytes/pixel
+     *        (eliminates d_warped_a, d_warped_b, d_mask_a, d_dist_a -> 31.6% less VRAM than V2).
+     */
+    void ensureStage6V3Capacity(std::size_t pixel_count) {
+        const std::size_t rgb_bytes = pixel_count * 3u;
+        const bool already_fits =
+            d_mask_b.capacity() >= pixel_count &&
+            d_mask_b_T.capacity() >= pixel_count &&
+            d_dist_b_T.capacity() >= pixel_count &&
+            d_dist_b.capacity() >= pixel_count &&
+            d_pano.capacity() >= rgb_bytes &&
+            h_pano.capacity() >= rgb_bytes;
+
+        if (already_fits) {
+            d_mask_b.reserve(pixel_count);
+            d_mask_b_T.reserve(pixel_count);
+            d_dist_b_T.reserve(pixel_count);
+            d_dist_b.reserve(pixel_count);
+            d_pano.reserve(rgb_bytes);
+            h_pano.reserve(rgb_bytes);
+            return;
+        }
+
+        d_warped_a.release();
+        d_warped_b.release();
+        d_mask_a.release();
+        d_mask_b.release();
+        d_mask_b_T.release();
+        d_dist_a.release();
+        d_dist_b.release();
+        d_dist_b_T.release();
+        d_pano.release();
+
+        std::size_t free_bytes = 0;
+        std::size_t total_bytes = 0;
+        CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
+        const std::size_t required_vram = pixel_count * 13u; // 1+1+4+4+3 bytes/pixel
+        constexpr std::size_t kSafetyHeadroom = 64u * 1024u * 1024u;
+        if (required_vram + kSafetyHeadroom > free_bytes) {
+            std::ostringstream oss;
+            oss << "V3 Stage 6 canvas (" << pixel_count << " px, requires "
+                << (required_vram / (1024u * 1024u)) << " MB VRAM) exceeds available GPU VRAM ("
+                << (free_bytes / (1024u * 1024u)) << " MB free of "
+                << (total_bytes / (1024u * 1024u)) << " MB).";
+            throw std::runtime_error(oss.str());
+        }
+
+        d_mask_b.reserve(pixel_count);
+        d_mask_b_T.reserve(pixel_count);
+        d_dist_b_T.reserve(pixel_count);
         d_dist_b.reserve(pixel_count);
         d_pano.reserve(rgb_bytes);
         h_pano.reserve(rgb_bytes);
