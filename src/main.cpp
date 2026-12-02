@@ -8,6 +8,7 @@
 #include "benchmark/cli_options.hpp"
 #include "pipeline/v0_pipeline_runner.hpp"
 #include "pipeline/v1_pipeline_runner.hpp"
+#include "pipeline/v2_pipeline_runner.hpp"
 #include "benchmark/benchmark_harness.hpp"
 #include "cuda_device_types.hpp"
 
@@ -54,11 +55,27 @@ int main(int argc, char** argv) {
         return 1;
 #endif
     }
+    else if (options.version == 2) {
+#if HAVE_CUDA
+        if (!cudaIsAvailable()) {
+            std::cerr << "Error: Version 2 (Device-Resident CUDA) requires a CUDA-capable GPU, "
+                      << "but no CUDA device was detected.\n";
+            return 1;
+        }
+        runner = std::make_unique<V2PipelineRunner>();
+#else
+        std::cerr << "Error: Version 2 (Device-Resident CUDA) is unavailable because this binary "
+                  << "was built without CUDA support (HAVE_CUDA=0).\n"
+                  << "Rebuild with a CUDA compiler (nvcc) to enable --version 2.\n";
+        return 1;
+#endif
+    }
     else {
         std::cerr << "Error: Version " << options.version << " is not supported.\n"
                   << "Currently supported versions:\n"
                   << "  --version 0: Sequential CPU Reference\n"
-                  << "  --version 1: Basic CUDA (6-stage GPU kernels)\n";
+                  << "  --version 1: Basic CUDA (6-stage GPU kernels)\n"
+                  << "  --version 2: Device-Resident CUDA (Pinned Memory + 2 Streams)\n";
         return 1;
     }
 

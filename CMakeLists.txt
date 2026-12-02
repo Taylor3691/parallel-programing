@@ -340,6 +340,42 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test
 endif()
 
 # ==============================================================================
+# V2 Pipeline Library (Device-Resident VRAM + Pinned Memory + 2 Streams)
+# ==============================================================================
+if(CMAKE_CUDA_COMPILER)
+    add_library(v2_pipeline_cuda STATIC
+        src/pipeline/v2_stages_1to5.cu
+        src/6-warping-blending/V2-warping-blending.cu
+        src/pipeline/v2_pipeline_runner.cu
+    )
+    # Bit-exactness vs V0/V1 for Stage 6 only (do not disable FMA in Stages 1-5)
+    set_source_files_properties(src/6-warping-blending/V2-warping-blending.cu
+        PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+    target_link_libraries(v2_pipeline_cuda PUBLIC
+        stage6_warping_blending
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+else()
+    add_library(v2_pipeline_cuda STATIC
+        src/pipeline/v2_pipeline_runner_stub.cpp
+    )
+    target_link_libraries(v2_pipeline_cuda PUBLIC
+        stage6_warping_blending
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+endif()
+
+# ==============================================================================
 # Unified CLI & Benchmark Executable: stitch
 # ==============================================================================
 add_executable(stitch
@@ -349,6 +385,7 @@ add_executable(stitch
     src/benchmark/benchmark_harness.cpp
 )
 target_link_libraries(stitch PRIVATE
+    v2_pipeline_cuda
     stage6_warping_blending
     stage5_homography
     stage4_matching
@@ -371,6 +408,25 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         src/benchmark/benchmark_harness.cpp
     )
     target_link_libraries(test_benchmark PRIVATE
+        v2_pipeline_cuda
+        stage6_warping_blending
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v2_pipeline.cpp")
+    add_executable(test_v2_pipeline
+        tests/test_v2_pipeline.cpp
+        src/pipeline/v0_pipeline_runner.cpp
+        src/pipeline/v1_pipeline_runner.cpp
+    )
+    target_link_libraries(test_v2_pipeline PRIVATE
+        v2_pipeline_cuda
         stage6_warping_blending
         stage5_homography
         stage4_matching
