@@ -195,6 +195,13 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage2/test
     target_link_libraries(test_v1_stage2 PRIVATE stage2_keypoint_detection cuda_foundation)
 endif()
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage2/bench_v0_v1_stage2.cpp")
+    add_executable(bench_stage2_v0_v1
+        tests/stage2/bench_v0_v1_stage2.cpp
+    )
+    target_link_libraries(bench_stage2_v0_v1 PRIVATE stage2_keypoint_detection cuda_foundation)
+endif()
+
 # Stage 3: Feature Description (BRIEF V0 + optional V1 CUDA)
 set(STAGE3_SOURCES
     src/3-description/V0-BRIEF-algorithm.cpp
