@@ -1,0 +1,7 @@
+﻿version,size,io_read_ms,io_write_ms,end_to_end_ms
+v0,small,44.23,81.85,5534.98
+v0,medium,99.99,190.22,9762.75
+v0,large,376.39,657.18,29276.37
+v1,small,44.2,81.79,603.29
+v1,medium,101.63,178.57,1031.17
+v1,large,339.18,758.51,3224.68
