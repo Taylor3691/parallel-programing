@@ -2,6 +2,7 @@
 .vscode/
 .tmp/
 build/
+build-*/
 build-cuda/
 build-wsl/
 stitch
