@@ -360,6 +360,13 @@ if(CMAKE_CUDA_COMPILER)
         stage1_preprocessing
         image_base
     )
+
+    add_library(v3_pipeline_cuda STATIC
+        src/3-description/V3-BRIEF.cu
+    )
+    target_link_libraries(v3_pipeline_cuda PUBLIC
+        v2_pipeline_cuda
+    )
 else()
     add_library(v2_pipeline_cuda STATIC
         src/pipeline/v2_pipeline_runner_stub.cpp
@@ -416,6 +423,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         stage2_keypoint_detection
         stage1_preprocessing
         image_base
+    )
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_v3_stage3.cpp")
+    add_executable(test_v3_stage3
+        tests/stage3/test_v3_stage3.cpp
+    )
+    target_link_libraries(test_v3_stage3 PRIVATE
+        v3_pipeline_cuda
     )
 endif()
 

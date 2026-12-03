@@ -34,7 +34,7 @@ struct DeviceBriefPair {
  * @struct DeviceDescriptor
  * @brief Contiguous 256-bit binary BRIEF descriptor packed into 8 uint32_t words (32 bytes).
  */
-struct DeviceDescriptor {
+struct alignas(16) DeviceDescriptor {
     std::uint32_t words[8];
 };
 
