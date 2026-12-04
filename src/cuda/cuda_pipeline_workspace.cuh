@@ -175,6 +175,7 @@ struct V2PipelineEvents {
     V2SyncEvent sync_s5_meta;
     V2SyncEvent sync_s5_H;
     V2SyncEvent sync_dtB_done;
+    V2SyncEvent sync_s6_inputs_ready;   // V3 Stage 6: Image B's RGB upload (streamB) -> streamA
     V2SyncEvent sync_d2h_chunk[kV2D2hChunks];
 
     void createAll() {
@@ -206,6 +207,7 @@ struct V2PipelineEvents {
         sync_s4_matches.create();
         sync_s5_meta.create(); sync_s5_H.create();
         sync_dtB_done.create();
+        sync_s6_inputs_ready.create();
         for (int c = 0; c < kV2D2hChunks; ++c) {
             sync_d2h_chunk[c].create();
         }
@@ -240,6 +242,7 @@ struct V2PipelineEvents {
         sync_s4_matches.destroy();
         sync_s5_meta.destroy(); sync_s5_H.destroy();
         sync_dtB_done.destroy();
+        sync_s6_inputs_ready.destroy();
         for (int c = 0; c < kV2D2hChunks; ++c) {
             sync_d2h_chunk[c].destroy();
         }
