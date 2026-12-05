@@ -1,12 +1,7 @@
 /**
  * @file V3-device-stages.hpp
  * @brief Prototype declarations for V3 optimized device-resident CUDA stage launchers.
- * @authors Lê Đức Thành (23120165)
- * @date 2026-12-03
- * @brief Prototype declarations for V3 memory-optimized device-resident CUDA stage launchers.
- * @date 2026-12-02
- * @brief Prototype declarations for V3 optimized device-resident CUDA stage launchers.
- * @authors Hoàng Minh Trung (23122014)
+ * @authors Nguyễn Tấn Hùng (23122007), Lê Đức Thành (23120165), Hoàng Minh Trung (23122014)
  * @date 2026-12-04
  *
  * Each stage owns one clearly separated section below ("Stage N") so that the per-stage branches
@@ -16,7 +11,34 @@
 #pragma once
 
 #include "V0-BRIEF.hpp"
+#include "V2-device-stages.hpp"
 #include "cuda_pipeline_workspace.cuh"
+
+// =========================================================================
+// Stage 1 (V3)
+// =========================================================================
+
+/**
+ * @brief Initializes Stage 1 1D separable Gaussian filter weights in __constant__ memory once.
+ */
+void V3_init_stage1_constants();
+
+/**
+ * @brief Stage 1 V3: Launches fused RGB->Grayscale + horizontal 5-tap blur (to br.d_scores)
+ *        followed by vertical 5-tap blur (to br.d_blur) using SMEM halo tiling & __constant__ weights.
+ */
+void V3_stage1_launch(
+    V2BranchWorkspace& br,
+    int width,
+    int height,
+    cudaStream_t stream,
+    V2EventPair& ev_gray_h,
+    V2EventPair& ev_blur_v
+);
+
+// =========================================================================
+// Stage 3 (V3) -- @authors Lê Đức Thành (23120165)
+// =========================================================================
 
 /**
  * @brief Ensures the BRIEF-256 sampling pattern is uploaded once to __constant__ memory.
@@ -43,26 +65,7 @@ void V3_stage3_launch(
     V2EventPair& ev_desc,
     V2EventPair& ev_valid_d2h,
     V2SyncEvent& ev_s3_done
-#include "cuda_pipeline_workspace.cuh"
-
-/**
- * @brief Initializes Stage 1 1D separable Gaussian filter weights in __constant__ memory once.
- */
-void V3_init_stage1_constants();
-
-/**
- * @brief Stage 1 V3: Launches fused RGB->Grayscale + horizontal 5-tap blur (to br.d_scores)
- *        followed by vertical 5-tap blur (to br.d_blur) using SMEM halo tiling & __constant__ weights.
- */
-void V3_stage1_launch(
-    V2BranchWorkspace& br,
-    int width,
-    int height,
-    cudaStream_t stream,
-    V2EventPair& ev_gray_h,
-    V2EventPair& ev_blur_v
-#include "V2-device-stages.hpp"
-#include "cuda_pipeline_workspace.cuh"
+);
 
 // =========================================================================
 // Stage 4 (V3) -- @authors Hoàng Minh Trung (23122014)
@@ -93,6 +96,9 @@ void V3_stage4_launch(
     V2EventPair& ev_filter_gpu,
     V2EventPair& ev_d2h,
     V2SyncEvent& ev_matches_ready
+);
+
+// =========================================================================
 // Stage 6 (V3) -- @authors Hoàng Minh Trung (23122014)
 // =========================================================================
 

@@ -360,13 +360,6 @@ if(CMAKE_CUDA_COMPILER)
         stage1_preprocessing
         image_base
     )
-
-    add_library(v3_pipeline_cuda STATIC
-        src/3-description/V3-BRIEF.cu
-    )
-    target_link_libraries(v3_pipeline_cuda PUBLIC
-        v2_pipeline_cuda
-    )
 else()
     add_library(v2_pipeline_cuda STATIC
         src/pipeline/v2_pipeline_runner_stub.cpp
@@ -383,43 +376,43 @@ else()
 endif()
 
 # ==============================================================================
-# V3 Stage 4 (shared-memory tiled Hamming matching); other V3 stage branches
-# may add their own sources to the same v3_pipeline_cuda target.
-# ==============================================================================
-if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching/V3-matching.cu")
-# V3 Pipeline Library (Memory Hierarchy Optimization: SMEM + Coalesced + Constant)
+# V3 Pipeline Library (Memory Hierarchy & Kernel Fusion Optimizations)
 # ==============================================================================
 if(CMAKE_CUDA_COMPILER)
-    add_library(v3_pipeline_cuda STATIC
-        src/1-preprocessing/V3-preprocessing.cu
-    )
-    target_link_libraries(v3_pipeline_cuda PUBLIC
-        v2_pipeline_cuda
-    )
-endif()
+    set(V3_CUDA_SOURCES)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/1-preprocessing/V3-preprocessing.cu")
+        list(APPEND V3_CUDA_SOURCES src/1-preprocessing/V3-preprocessing.cu)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/3-description/V3-BRIEF.cu")
+        list(APPEND V3_CUDA_SOURCES src/3-description/V3-BRIEF.cu)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/4-matching/V3-matching.cu")
+        list(APPEND V3_CUDA_SOURCES src/4-matching/V3-matching.cu)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/6-warping-blending/V3-warping-blending.cu")
+        list(APPEND V3_CUDA_SOURCES src/6-warping-blending/V3-warping-blending.cu)
+        # Bit-exactness vs V0/V1/V2: no FMA contraction in Stage 6 (same flag as V1/V2).
+        set_source_files_properties(src/6-warping-blending/V3-warping-blending.cu
+            PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+    endif()
 
-if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v3_stage1.cpp")
-    add_executable(test_v3_stage1
-        tests/stage1/test_v3_stage1.cpp
-    )
-    target_link_libraries(test_v3_stage1 PRIVATE v3_pipeline_cuda cuda_foundation)
-# V3 Stage 6 (analytical A + transposed coalesced DT + fused blend); other V3 stage branches
-# may add their own sources to the same v3_pipeline_cuda target.
-# ==============================================================================
-if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/6-warping-blending/V3-warping-blending.cu")
-    if(NOT TARGET v3_pipeline_cuda)
-        add_library(v3_pipeline_cuda STATIC)
+    if(V3_CUDA_SOURCES)
+        add_library(v3_pipeline_cuda STATIC ${V3_CUDA_SOURCES})
         target_link_libraries(v3_pipeline_cuda PUBLIC v2_pipeline_cuda)
     endif()
-    target_sources(v3_pipeline_cuda PRIVATE src/4-matching/V3-matching.cu)
+endif()
+
+if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v3_stage1.cpp")
+    add_executable(test_v3_stage1 tests/stage1/test_v3_stage1.cpp)
+    target_link_libraries(test_v3_stage1 PRIVATE v3_pipeline_cuda cuda_foundation)
+endif()
+if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_v3_stage3.cpp")
+    add_executable(test_v3_stage3 tests/stage3/test_v3_stage3.cpp)
+    target_link_libraries(test_v3_stage3 PRIVATE v3_pipeline_cuda cuda_foundation)
 endif()
 if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_v3_stage4.cpp")
     add_executable(test_v3_stage4 tests/stage4/test_v3_stage4.cpp)
     target_link_libraries(test_v3_stage4 PRIVATE v3_pipeline_cuda stage4_matching cuda_foundation)
-    target_sources(v3_pipeline_cuda PRIVATE src/6-warping-blending/V3-warping-blending.cu)
-    # Bit-exactness vs V0/V1/V2: no FMA contraction in Stage 6 (same flag as V1/V2).
-    set_source_files_properties(src/6-warping-blending/V3-warping-blending.cu
-        PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
 endif()
 if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test_v3_stage6.cpp")
     add_executable(test_v3_stage6 tests/stage6/test_v3_stage6.cpp)
@@ -467,15 +460,6 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         stage2_keypoint_detection
         stage1_preprocessing
         image_base
-    )
-endif()
-
-if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3/test_v3_stage3.cpp")
-    add_executable(test_v3_stage3
-        tests/stage3/test_v3_stage3.cpp
-    )
-    target_link_libraries(test_v3_stage3 PRIVATE
-        v3_pipeline_cuda
     )
 endif()
 
