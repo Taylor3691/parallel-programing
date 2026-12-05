@@ -10,6 +10,7 @@
 #include "pipeline/v1_pipeline_runner.hpp"
 #include "pipeline/v2_pipeline_runner.hpp"
 #include "pipeline/v3_pipeline_runner.hpp"
+#include "pipeline/v4_pipeline_runner.hpp"
 #include "benchmark/benchmark_harness.hpp"
 #include "cuda_device_types.hpp"
 
@@ -86,13 +87,29 @@ int main(int argc, char** argv) {
         return 1;
 #endif
     }
+    else if (options.version == 4) {
+#if HAVE_CUDA
+        if (!cudaIsAvailable()) {
+            std::cerr << "Error: Version 4 (Algorithmic CUDA) requires a CUDA-capable GPU, "
+                      << "but no CUDA device was detected.\n";
+            return 1;
+        }
+        runner = std::make_unique<V4PipelineRunner>();
+#else
+        std::cerr << "Error: Version 4 (Algorithmic CUDA) is unavailable because this binary "
+                  << "was built without CUDA support (HAVE_CUDA=0).\n"
+                  << "Rebuild with a CUDA compiler (nvcc) to enable --version 4.\n";
+        return 1;
+#endif
+    }
     else {
         std::cerr << "Error: Version " << options.version << " is not supported.\n"
                   << "Currently supported versions:\n"
                   << "  --version 0: Sequential CPU Reference\n"
                   << "  --version 1: Basic CUDA (6-stage GPU kernels)\n"
                   << "  --version 2: Device-Resident CUDA (Pinned Memory + 2 Streams)\n"
-                  << "  --version 3: Memory-Optimized CUDA (SMEM + Coalesced + Constant)\n";
+                  << "  --version 3: Memory-Optimized CUDA (SMEM + Coalesced + Constant)\n"
+                  << "  --version 4: Algorithmic CUDA (Stage 2 SMEM FAST-9 + Scan Radix Sort)\n";
         return 1;
     }
 

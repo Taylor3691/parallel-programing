@@ -47,7 +47,7 @@ struct CliOptions {
            << "                        1: V1 - Basic CUDA (6-stage GPU kernels)\n"
            << "                        2: V2 - Device-Resident CUDA (Pinned + 2 Streams)\n"
            << "                        3: V3 - Memory-Optimized CUDA (SMEM + Coalesced + Constant)\n"
-           << "                        4+: V4 - Algorithmic/Warp-Level CUDA (Upcoming)\n\n"
+           << "                        4: V4 - Algorithmic CUDA (Stage 2 SMEM FAST-9 + Scan Radix Sort)\n\n"
            << "Optional options:\n"
            << "  --runs <N>          Number of timed benchmark repetitions (default: 5)\n"
            << "  -h, --help          Show this help message and exit\n"

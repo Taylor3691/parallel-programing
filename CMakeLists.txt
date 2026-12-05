@@ -415,6 +415,42 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test
 endif()
 
 # ==============================================================================
+# V4 Pipeline Library (Algorithmic Optimization: Stage 2 SMEM + Scan Radix Sort)
+# ==============================================================================
+if(CMAKE_CUDA_COMPILER)
+    add_library(v4_pipeline_cuda STATIC
+        src/2-keypoint-detection/V4-FAST.cu
+        src/pipeline/v4_pipeline_runner.cu
+    )
+    target_link_libraries(v4_pipeline_cuda PUBLIC v3_pipeline_cuda)
+else()
+    add_library(v4_pipeline_cuda STATIC
+        src/pipeline/v4_pipeline_runner_stub.cpp
+    )
+    target_link_libraries(v4_pipeline_cuda PUBLIC v3_pipeline_cuda)
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v4_pipeline.cpp")
+    add_executable(test_v4_pipeline
+        tests/test_v4_pipeline.cpp
+        src/pipeline/v0_pipeline_runner.cpp
+        src/pipeline/v1_pipeline_runner.cpp
+    )
+    target_link_libraries(test_v4_pipeline PRIVATE
+        v4_pipeline_cuda
+        v3_pipeline_cuda
+        v2_pipeline_cuda
+        stage6_warping_blending
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+endif()
+
+# ==============================================================================
 # Unified CLI & Benchmark Executable: stitch
 # ==============================================================================
 add_executable(stitch
@@ -424,6 +460,7 @@ add_executable(stitch
     src/benchmark/benchmark_harness.cpp
 )
 target_link_libraries(stitch PRIVATE
+    v4_pipeline_cuda
     v3_pipeline_cuda
     v2_pipeline_cuda
     stage6_warping_blending
@@ -448,6 +485,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         src/benchmark/benchmark_harness.cpp
     )
     target_link_libraries(test_benchmark PRIVATE
+        v4_pipeline_cuda
         v3_pipeline_cuda
         v2_pipeline_cuda
         stage6_warping_blending

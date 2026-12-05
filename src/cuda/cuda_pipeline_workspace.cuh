@@ -301,11 +301,20 @@ struct V2BranchWorkspace {
     DeviceBuffer<DeviceDescriptor> d_compact_desc;
     DeviceBuffer<int> d_valid_desc_count;    // 1 int
 
+    // V4 Stage 2: 1-bit Radix Sort (Counting Sort on bit 0/1 + Blelloch scan noOneBefore)
+    DeviceBuffer<std::uint64_t> d_radix_keys_in;
+    DeviceBuffer<std::uint64_t> d_radix_keys_out;
+    DeviceBuffer<int> d_noOneBefore;
+    DeviceBuffer<int> d_radix_block_sums;
+    DeviceBuffer<int> d_radix_super_sums;
+    DeviceBuffer<int> d_radix_total_ones;
+
     void ensureScalarBuffers() {
         h_kp_count.reserve(1);
         h_valid_desc_count.reserve(1);
         d_kp_count.reserve(1);
         d_valid_desc_count.reserve(1);
+        d_radix_total_ones.reserve(1);
     }
 
     void ensureImageCapacity(int width, int height) {
@@ -316,6 +325,21 @@ struct V2BranchWorkspace {
         d_blur.reserve(pixels);
         d_scores.reserve(pixels);
         d_keypoints.reserve(pixels);
+    }
+
+    void ensureV4RadixCapacity(int n, int elems_per_block) {
+        if (n <= 0) {
+            return;
+        }
+        const std::size_t count = static_cast<std::size_t>(n);
+        const int num_blocks = (n + elems_per_block - 1) / elems_per_block;
+        const int num_super = (num_blocks + elems_per_block - 1) / elems_per_block;
+        d_radix_keys_in.reserve(count);
+        d_radix_keys_out.reserve(count);
+        d_noOneBefore.reserve(count);
+        d_radix_block_sums.reserve(static_cast<std::size_t>(num_blocks));
+        d_radix_super_sums.reserve(static_cast<std::size_t>(num_super > 0 ? num_super : 1));
+        d_radix_total_ones.reserve(1);
     }
 
     void ensureStage3Capacity(int keep_count) {
