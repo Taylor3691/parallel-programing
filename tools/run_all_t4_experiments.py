@@ -135,10 +135,15 @@ def main() -> None:
         for nb in notebooks:
             if nb.exists():
                 tar.add(nb, arcname=str(nb.relative_to(WORK_ROOT)))
-        for sub in ["v1", "v2", "v3", "raw/profiling"]:
+        for sub in ["v1", "v2", "v3"]:
             p = ctx.out_root / sub
             if p.exists():
                 tar.add(p, arcname=str(p.relative_to(WORK_ROOT)))
+        prof_dir = ctx.raw_dir / "profiling"
+        if prof_dir.exists():
+            for pattern in ("*.nsys-rep", "*_stats.txt", "*.jpg"):
+                for f in sorted(prof_dir.glob(pattern)):
+                    tar.add(f, arcname=str(f.relative_to(WORK_ROOT)))
 
     print("\n========================================================================")
     print(f" ALL DONE in {time.perf_counter() - t_start:.1f}s")

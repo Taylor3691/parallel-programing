@@ -10,6 +10,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -836,6 +837,38 @@ def show_bottleneck_and_nsys(
     return bott_df, nsys_res
 
 
+_NSYS_PROGRESS_RE = re.compile(r"^\s*\[\d+/\d+\]\s*\[")
+_NSYS_CUDA_HEADERS = (
+    "cuda_api_sum",
+    "CUDA API Summary",
+    "cuda_gpu_kern_sum",
+    "CUDA GPU Kernel Summary",
+    "cuda_gpu_mem_time_sum",
+    "CUDA GPU Memory",
+)
+
+
+def _extract_nsys_cuda_summary(raw_output: str) -> str:
+    """Strip nsys progress-bar spam and keep only CUDA API/kernel/memory summary tables."""
+    cleaned = [
+        ln for ln in raw_output.splitlines()
+        if not _NSYS_PROGRESS_RE.match(ln)
+        and not ln.lstrip().startswith("Processing [")
+        and not ln.lstrip().startswith("Generating '/tmp/")
+    ]
+    start_idx = next(
+        (i for i, ln in enumerate(cleaned) if any(h in ln for h in _NSYS_CUDA_HEADERS)),
+        None,
+    )
+    if start_idx is not None:
+        cleaned = cleaned[start_idx:]
+    end_idx = next(
+        (i for i, ln in enumerate(cleaned) if ln.lstrip().startswith("SKIPPED:")),
+        len(cleaned),
+    )
+    return "\n".join(cleaned[:end_idx]).strip()
+
+
 def run_and_show_nsys(
     ctx: T4ExperimentContext,
     versions: list[int],
@@ -851,8 +884,9 @@ def run_and_show_nsys(
     results: dict[int, str] = {}
     for v in versions:
         stats_file = prof_dir / f"v{v}_4k_stats.txt"
+        rep_file = prof_dir / f"v{v}_4k.nsys-rep"
         if ctx.reuse_existing and stats_file.exists():
-            txt = stats_file.read_text(encoding="utf-8")
+            txt = _extract_nsys_cuda_summary(stats_file.read_text(encoding="utf-8"))
         elif not ctx.run_nsys:
             txt = "[SKIP] RUN_NSYS=False."
         elif not ctx.has_nsys:
@@ -869,18 +903,14 @@ def run_and_show_nsys(
             if rc != 0:
                 txt = f"[WARN] nsys exited with code {rc}:\n" + "\n".join(out.splitlines()[-25:])
             else:
-                lines = out.splitlines()
-                idx = next(
-                    (max(0, i - 2) for i, ln in enumerate(lines)
-                     if "CUDA API Summary" in ln or "cuda_api_sum" in ln or "Generating" in ln),
-                    0,
-                )
-                txt = "\n".join(lines[idx:])
-                stats_file.write_text(txt, encoding="utf-8")
+                txt = _extract_nsys_cuda_summary(out) or "\n".join(out.splitlines()[-40:])
+                stats_file.write_text(txt + "\n", encoding="utf-8")
 
         results[v] = txt
         print(f"=== NSIGHT SYSTEMS SUMMARY: V{v} (4K, {ctx.gpu_name}) ===")
-        print("\n".join(txt.splitlines()[:45]))
+        print(txt)
+        if rep_file.exists():
+            print(f"[nsys-rep] {rep_file.relative_to(ctx.work_root)} ({rep_file.stat().st_size / (1024 * 1024):.2f} MB)")
         print()
 
     for cap, rel in (timeline_images or []):
@@ -985,12 +1015,16 @@ def export_and_conclude(
         tdf.to_csv(out_dir / f"{k}.csv", index=False)
 
     bundle_path = ctx.out_root / f"v{version}_t4_bundle.tar.gz"
+    bundled_nsys: list[str] = []
     with tarfile.open(bundle_path, "w:gz") as tar:
         tar.add(out_dir, arcname=f"v{version}")
         prof_dir = ctx.raw_dir / "profiling"
         if prof_dir.exists():
-            for f in prof_dir.glob(f"v{version}_4k_stats.txt"):
-                tar.add(f, arcname=f"profiling/{f.name}")
+            for pattern in ("*.nsys-rep", "*_stats.txt"):
+                for f in sorted(prof_dir.glob(pattern)):
+                    tar.add(f, arcname=f"profiling/{f.name}")
+                    if f.suffix == ".nsys-rep":
+                        bundled_nsys.append(f.name)
 
     # Trigger Colab download only when running standalone (not inside run_all_t4_experiments.py)
     if Path("/content").exists() and os.environ.get("T4_EXP_REUSE_CACHE", "0") != "1":
@@ -1007,7 +1041,8 @@ def export_and_conclude(
 
     lines = [
         f"### Kết luận tự động cho V{version} trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`)",
-        f"- **Gói kết quả:** `{bundle_path.relative_to(ctx.work_root)}` ({bundle_path.stat().st_size / (1024 * 1024):.2f} MB)",
+        f"- **Gói kết quả:** `{bundle_path.relative_to(ctx.work_root)}` ({bundle_path.stat().st_size / (1024 * 1024):.2f} MB)"
+        + (f" — kèm `profiling/`: `{', '.join(bundled_nsys)}`" if bundled_nsys else ""),
         f"- **Tính đúng đắn (`standard`):** `{len(std_c)}/15` cặp PASS; `MACE vs GT` trung bình = **`{std_c[f'MACE(V{version},GT)'].mean():.2f} px`**, `SSIM` = **`{std_c['SSIM'].mean():.5f}`**, `Overlap NCC` = **`{std_c['Overlap NCC'].mean():.4f}`**, `Mask IoU` = **`{std_c['Mask IoU'].mean():.4f}`**.",
     ]
     for sz in SIZE_ORDER:

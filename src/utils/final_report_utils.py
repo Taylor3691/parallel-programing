@@ -10,6 +10,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -357,6 +358,38 @@ def run_version_suite(ctx: ReportContext, version: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+_NSYS_PROGRESS_RE = re.compile(r"^\s*\[\d+/\d+\]\s*\[")
+_NSYS_CUDA_HEADERS = (
+    "cuda_api_sum",
+    "CUDA API Summary",
+    "cuda_gpu_kern_sum",
+    "CUDA GPU Kernel Summary",
+    "cuda_gpu_mem_time_sum",
+    "CUDA GPU Memory",
+)
+
+
+def _extract_nsys_cuda_summary(raw_output: str) -> str:
+    """Strip nsys progress-bar spam and keep only CUDA API/kernel/memory summary tables."""
+    cleaned = [
+        ln for ln in raw_output.splitlines()
+        if not _NSYS_PROGRESS_RE.match(ln)
+        and not ln.lstrip().startswith("Processing [")
+        and not ln.lstrip().startswith("Generating '/tmp/")
+    ]
+    start_idx = next(
+        (i for i, ln in enumerate(cleaned) if any(h in ln for h in _NSYS_CUDA_HEADERS)),
+        None,
+    )
+    if start_idx is not None:
+        cleaned = cleaned[start_idx:]
+    end_idx = next(
+        (i for i, ln in enumerate(cleaned) if ln.lstrip().startswith("SKIPPED:")),
+        len(cleaned),
+    )
+    return "\n".join(cleaned[:end_idx]).strip()
+
+
 def run_nsys_4k(ctx: ReportContext, version: int, runs: int = 2) -> str:
     """Run Nsight Systems profiling on 4K site_01_pair_01 and return the stats summary."""
     if not ctx.run_nsys:
@@ -378,14 +411,8 @@ def run_nsys_4k(ctx: ReportContext, version: int, runs: int = 2) -> str:
     rc, out = sh(cmd, cwd=ctx.work_root)
     if rc != 0:
         return f"[WARN] nsys exited with code {rc}:\n" + "\n".join(out.splitlines()[-25:])
-    lines = out.splitlines()
-    stat_idx = next(
-        (max(0, i - 2) for i, ln in enumerate(lines)
-         if "CUDA API Summary" in ln or "cuda_api_sum" in ln or "Generating" in ln),
-        0,
-    )
-    summary = "\n".join(lines[stat_idx:])
-    (prof_dir / f"v{version}_4k_stats.txt").write_text(summary, encoding="utf-8")
+    summary = _extract_nsys_cuda_summary(out) or "\n".join(out.splitlines()[-40:])
+    (prof_dir / f"v{version}_4k_stats.txt").write_text(summary + "\n", encoding="utf-8")
     return summary
 
 
@@ -397,8 +424,11 @@ def show_nsys_and_images(
 ) -> None:
     """Run nsys profiling for a version and optionally display reference timeline images."""
     nsys_txt = run_nsys_4k(ctx, version, runs=runs)
+    rep_file = ctx.out_root / "profiling" / f"v{version}_4k.nsys-rep"
     print(f"=== NSIGHT SYSTEMS SUMMARY: V{version} (4K, {ctx.gpu_name}) ===")
-    print("\n".join(nsys_txt.splitlines()[:45]))
+    print(nsys_txt)
+    if rep_file.exists():
+        print(f"[nsys-rep] {rep_file.relative_to(ctx.work_root)} ({rep_file.stat().st_size / (1024 * 1024):.2f} MB)")
     for cap, rel in (images or []):
         p = ctx.work_root / rel
         if p.exists():
