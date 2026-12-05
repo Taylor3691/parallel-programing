@@ -2,6 +2,11 @@
  * @file V3-stage-tests.hpp
  * @brief Pure C++17 standalone test and benchmark entry points for V3 CUDA stages.
  * @date 2026-12-02
+ * @authors Hoàng Minh Trung (23122014)
+ * @date 2026-12-04
+ *
+ * Each stage owns one clearly separated section below ("Stage N") so that the per-stage branches
+ * can be concatenated without conflicts.
  */
 
 #pragma once
@@ -32,6 +37,80 @@ GrayImage V3_test_stage1_standalone(const ColorImage& img);
 V3Stage1BenchMetrics V3_bench_stage1_pair(
     const ColorImage& imgA,
     const ColorImage& imgB,
+#include "V0-warping-blending.hpp"
+#include "image.hpp"
+
+#include <vector>
+
+// =========================================================================
+// Stage 6 (V3) -- @authors Hoàng Minh Trung (23122014)
+// =========================================================================
+
+/**
+ * @struct V3Stage6BenchMetrics
+ * @brief Averaged GPU-only Stage 6 timing (ms) and VRAM comparison, V2 vs V3, for one image pair.
+ */
+struct V3Stage6BenchMetrics {
+    int canvas_w = 0;
+    int canvas_h = 0;
+    double v2_gpu_ms = 0.0;      ///< V2 s6_wall
+    double v2_d2h_ms = 0.0;      ///< V2 s6_d2h
+    double v3_mask_ms = 0.0;     ///< V3 s6_mask_b
+    double v3_dt_ms = 0.0;       ///< V3 s6_dtB (transpose + row DT + transpose + column DT)
+    double v3_blend_ms = 0.0;    ///< V3 s6_blend (fused warp-B + blend)
+    double v3_gpu_ms = 0.0;      ///< V3 s6_wall
+    double v3_d2h_ms = 0.0;      ///< V3 s6_d2h
+    double v2_bytes_per_px = 0.0;  ///< VRAM of the Stage 6 canvas buffers / canvas pixels
+    double v3_bytes_per_px = 0.0;
+};
+
+/**
+ * @brief Runs the V3 distance transform (transpose + row DT + transpose + column DT) on one 0/255 mask.
+ *        Result must equal the V0 edge distance map. Row-major, size width * height.
+ * @throws std::invalid_argument If the mask is empty.
+ */
+std::vector<int> V3_test_dist_transform_transposed(const GrayImage& mask);
+
+/**
+ * @brief Runs Stage 6 V3 in isolation: uploads A and B, computes the canvas, launches
+ *        V3_stage6_launch and rebuilds the panorama from the pinned output buffer.
+ * @throws std::invalid_argument In the same cases as V0/V1 (bad images, H, canvas limit).
+ * @throws std::length_error If the canvas exceeds a CUDA 2D grid limit.
+ */
+ColorImage V3_test_stage6_standalone(
+    const ColorImage& imgA,
+    const ColorImage& imgB,
+    const HomographyMatrix& homography,
+    const WarpingBlendingConfig& cfg
+);
+
+/// One (A, B, H) input for V3_test_stage6_reuse_workspace.
+struct V3Stage6Case {
+    ColorImage imgA;
+    ColorImage imgB;
+    HomographyMatrix homography;
+};
+
+/**
+ * @brief Runs every case sequentially through ONE GpuPipelineWorkspace (canvas size may change
+ *        between cases, exercising buffer reuse and growth) and returns the panoramas in order.
+ * @throws std::invalid_argument In the same cases as V0/V1 (bad images, H, canvas limit).
+ * @throws std::length_error If a canvas exceeds a CUDA 2D grid limit.
+ */
+std::vector<ColorImage> V3_test_stage6_reuse_workspace(
+    const std::vector<V3Stage6Case>& cases,
+    const WarpingBlendingConfig& cfg
+);
+
+/**
+ * @brief Benchmarks Stage 6 V2 vs V3 (GPU event times) on one pair, averaged over timed_runs
+ *        runs after warmup_runs runs.
+ */
+V3Stage6BenchMetrics V3_bench_stage6_v2_vs_v3(
+    const ColorImage& imgA,
+    const ColorImage& imgB,
+    const HomographyMatrix& homography,
+    const WarpingBlendingConfig& cfg,
     int warmup_runs,
     int timed_runs
 );
