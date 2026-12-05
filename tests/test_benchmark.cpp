@@ -4,10 +4,13 @@
 #include "benchmark/benchmark_harness.hpp"
 #include "cuda_device_types.hpp"
 
-#include <iostream>
+#include <algorithm>
 #include <cassert>
-#include <vector>
+#include <filesystem>
+#include <iostream>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 #define RUN_TEST(fn) do { \
     std::cout << "[RUN] " << #fn << "... " << std::flush; \
@@ -21,6 +24,44 @@
         std::abort(); \
     } \
 } while(0)
+
+static std::pair<std::string, std::string> findSmallStandardPair() {
+    namespace fs = std::filesystem;
+    const std::vector<std::string> dirs = {
+        "datasets/processed/small/standard",
+        "../datasets/processed/small/standard",
+        "data/processed/small/standard",
+        "../data/processed/small/standard"
+    };
+    const std::string left_suffix = "_left_1280x720.jpg";
+    for (const auto& dir_str : dirs) {
+        fs::path dir(dir_str);
+        if (!fs::is_directory(dir)) {
+            continue;
+        }
+        std::vector<fs::path> left_files;
+        for (const auto& entry : fs::directory_iterator(dir)) {
+            if (!entry.is_regular_file()) {
+                continue;
+            }
+            std::string fname = entry.path().filename().string();
+            if (fname.size() > left_suffix.size() &&
+                fname.compare(fname.size() - left_suffix.size(), left_suffix.size(), left_suffix) == 0) {
+                left_files.push_back(entry.path());
+            }
+        }
+        std::sort(left_files.begin(), left_files.end());
+        for (const auto& left_path : left_files) {
+            std::string fname = left_path.filename().string();
+            std::string prefix = fname.substr(0, fname.size() - left_suffix.size());
+            fs::path right_path = dir / (prefix + "_right_1280x720.jpg");
+            if (fs::is_regular_file(right_path)) {
+                return { left_path.string(), right_path.string() };
+            }
+        }
+    }
+    return { "", "" };
+}
 
 // 1. Valid standard command-line options
 void test_cli_options_valid_standard() {
@@ -133,8 +174,8 @@ void test_cli_options_help() {
 
 // 10. End-to-end V0 Pipeline execution on real image pair
 void test_pipeline_runner_v0_execution() {
-    std::string pathA = "data/processed/small/standard/site_03_pair_01_left_1280x720.jpg";
-    std::string pathB = "data/processed/small/standard/site_03_pair_01_right_1280x720.jpg";
+    auto [pathA, pathB] = findSmallStandardPair();
+    TEST_ASSERT(!pathA.empty() && !pathB.empty());
 
     ColorImage imgA(pathA);
     ColorImage imgB(pathB);
@@ -165,8 +206,8 @@ void test_pipeline_runner_v0_execution() {
 
 // 11. Benchmark Harness statistics correctness
 void test_benchmark_harness_statistics() {
-    std::string pathA = "data/processed/small/standard/site_03_pair_01_left_1280x720.jpg";
-    std::string pathB = "data/processed/small/standard/site_03_pair_01_right_1280x720.jpg";
+    auto [pathA, pathB] = findSmallStandardPair();
+    TEST_ASSERT(!pathA.empty() && !pathB.empty());
 
     ColorImage imgA(pathA);
     ColorImage imgB(pathB);
@@ -195,8 +236,8 @@ void test_pipeline_runner_v1_execution() {
         return;
     }
 
-    std::string pathA = "data/processed/small/standard/site_03_pair_01_left_1280x720.jpg";
-    std::string pathB = "data/processed/small/standard/site_03_pair_01_right_1280x720.jpg";
+    auto [pathA, pathB] = findSmallStandardPair();
+    TEST_ASSERT(!pathA.empty() && !pathB.empty());
 
     ColorImage imgA(pathA);
     ColorImage imgB(pathB);
