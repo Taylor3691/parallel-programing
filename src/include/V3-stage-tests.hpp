@@ -1,21 +1,76 @@
 /**
  * @file V3-stage-tests.hpp
  * @brief Pure C++17 standalone test and benchmark entry points for V3 CUDA stages.
- * @brief Pure C++17 prototype declarations for isolated V3 stage unit tests and microbenchmarks.
- * @authors Lê Đức Thành (23120165)
- * @date 2026-12-03
- * @brief Pure C++17 standalone test and benchmark entry points for V3 CUDA stages.
- * @date 2026-12-02
- * @authors Hoàng Minh Trung (23122014)
- * @date 2026-12-04
+ * @authors Lê Đức Thành (23120165), Hoàng Minh Trung (23122014)
+ * @date 2026-12-05
  *
- * Each stage owns one clearly separated section below ("Stage N") so that the per-stage branches
- * can be concatenated without conflicts.
+ * Each stage owns one clearly separated section below ("Stage N").
  */
 
 #pragma once
 
+#include "V0-BRIEF.hpp"
 #include "V0-mactching.hpp"
+#include "V0-warping-blending.hpp"
+#include "image.hpp"
+
+#include <vector>
+
+// =========================================================================
+// Stage 1 (V3)
+// =========================================================================
+
+/**
+ * @struct V3Stage1BenchMetrics
+ * @brief Aggregated GPU-only timing comparison (ms) for Stage 1 V2 vs V3 across a stereo pair.
+ */
+struct V3Stage1BenchMetrics {
+    double v2_gray_ms = 0.0;
+    double v2_blur_ms = 0.0;
+    double v2_total_ms = 0.0;
+    double v3_gray_h_ms = 0.0;
+    double v3_blur_v_ms = 0.0;
+    double v3_total_ms = 0.0;
+};
+
+/**
+ * @brief Runs Stage 1 V3 (fused grayscale + separable 5-tap blur) in isolation on a single image.
+ */
+GrayImage V3_test_stage1_standalone(const ColorImage& img);
+
+/**
+ * @brief Benchmarks Stage 1 V2 vs V3 GPU execution time on a pair of images using 2 CUDA streams.
+ */
+V3Stage1BenchMetrics V3_bench_stage1_pair(
+    const ColorImage& imgA,
+    const ColorImage& imgB,
+    int warmup_runs,
+    int timed_runs
+);
+
+// =========================================================================
+// Stage 3 (V3) -- @authors Lê Đức Thành (23120165)
+// =========================================================================
+
+/**
+ * @brief Runs Stage 3 V3 in isolation on a single Stage3Input for bit-exactness verification.
+ */
+Stage3Output V3_test_stage3_standalone(
+    const Stage3Input& input,
+    const BriefConfig& cfg
+);
+
+/**
+ * @brief Benchmarks GPU-resident Stage 3 V2 vs V3 on a dual-image pair using 2 concurrent streams.
+ */
+void V3_benchmark_stage3_pair_v2_vs_v3(
+    const Stage3Input& input_a,
+    const Stage3Input& input_b,
+    const BriefConfig& cfg,
+    int runs,
+    double& out_v2_gpu_ms,
+    double& out_v3_gpu_ms
+);
 
 // =========================================================================
 // Stage 4 (V3) -- @authors Hoàng Minh Trung (23122014)
@@ -52,56 +107,9 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
 V3Stage4BenchMetrics V3_bench_stage4_v2_vs_v3(
     const Stage4Input& input,
     const MatchingConfig& cfg,
-#include "V0-BRIEF.hpp"
-
-/**
- * @brief Runs Stage 3 V3 in isolation on a single Stage3Input for bit-exactness verification.
- */
-Stage3Output V3_test_stage3_standalone(
-    const Stage3Input& input,
-    const BriefConfig& cfg
+    int warmup_runs,
+    int timed_runs
 );
-
-/**
- * @brief Benchmarks GPU-resident Stage 3 V2 vs V3 on a dual-image pair using 2 concurrent streams.
- */
-void V3_benchmark_stage3_pair_v2_vs_v3(
-    const Stage3Input& input_a,
-    const Stage3Input& input_b,
-    const BriefConfig& cfg,
-    int runs,
-    double& out_v2_gpu_ms,
-    double& out_v3_gpu_ms
-#include "image.hpp"
-
-/**
- * @struct V3Stage1BenchMetrics
- * @brief Aggregated GPU-only timing comparison (ms) for Stage 1 V2 vs V3 across a stereo pair.
- */
-struct V3Stage1BenchMetrics {
-    double v2_gray_ms = 0.0;
-    double v2_blur_ms = 0.0;
-    double v2_total_ms = 0.0;
-    double v3_gray_h_ms = 0.0;
-    double v3_blur_v_ms = 0.0;
-    double v3_total_ms = 0.0;
-};
-
-/**
- * @brief Runs Stage 1 V3 (fused grayscale + separable 5-tap blur) in isolation on a single image.
- */
-GrayImage V3_test_stage1_standalone(const ColorImage& img);
-
-/**
- * @brief Benchmarks Stage 1 V2 vs V3 GPU execution time on a pair of images using 2 CUDA streams.
- */
-V3Stage1BenchMetrics V3_bench_stage1_pair(
-    const ColorImage& imgA,
-    const ColorImage& imgB,
-#include "V0-warping-blending.hpp"
-#include "image.hpp"
-
-#include <vector>
 
 // =========================================================================
 // Stage 6 (V3) -- @authors Hoàng Minh Trung (23122014)
