@@ -6,8 +6,9 @@ One-shot Tesla T4 experiment runner:
   3. Benchmark V0, V1, V2, V3 once into output/t4_experiments/raw/.
   4. Run Nsight Systems (nsys) profiling at 4K for V1, V2, V3.
   5. Execute V1_T4_experiment.ipynb, V2_T4_experiment.ipynb, V3_T4_experiment.ipynb
-     with T4_EXP_REUSE_CACHE=1 so all 3 notebooks save full outputs from the same GPU session.
-  6. Package all 3 executed notebooks + CSVs + charts + nsys stats into
+     (with T4_EXP_REUSE_CACHE=1) and Group03_Final_Report.ipynb (with FINAL_REPORT_REUSE_CACHE=1)
+     so all notebooks save full outputs from the exact same single-session GPU run.
+  6. Package all executed notebooks + CSVs + charts + nsys stats into
      output/t4_all_experiments_bundle.tar.gz.
 """
 from __future__ import annotations
@@ -36,7 +37,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--full-v3-stage-tests", action="store_true", help="Also run test_v3_stage{1,3,4,6}")
     parser.add_argument("--skip-nsys", action="store_true", help="Skip Nsight Systems profiling")
     parser.add_argument("--no-challenging", action="store_true", help="Run standard pairs only (15 instead of 24)")
-    parser.add_argument("--no-exec-notebooks", action="store_true", help="Skip executing the 3 .ipynb notebooks")
+    parser.add_argument("--no-exec-notebooks", action="store_true", help="Skip executing all .ipynb notebooks")
+    parser.add_argument("--final-only", action="store_true", help="Execute only Group03_Final_Report.ipynb (skip V1/V2/V3_T4_experiment.ipynb)")
+    parser.add_argument("--skip-final-report", action="store_true", help="Skip executing Group03_Final_Report.ipynb")
     parser.add_argument("--reuse-cache", action="store_true", help="Reuse cached JSONs in output/t4_experiments/raw/")
     return parser.parse_args()
 
@@ -114,31 +117,49 @@ def main() -> None:
     print("========================================================================")
     teu.run_and_show_nsys(ctx, [1, 2, 3], runs=2)
 
-    notebooks = [
+    exp_notebooks = [
         WORK_ROOT / "documents/report/V1_T4_experiment.ipynb",
         WORK_ROOT / "documents/report/V2_T4_experiment.ipynb",
         WORK_ROOT / "documents/report/V3_T4_experiment.ipynb",
     ]
+    final_notebook = WORK_ROOT / "Group03_Final_Report.ipynb"
+
+    exec_list: list[Path] = []
     if not args.no_exec_notebooks:
         print("========================================================================")
-        print(" STEP 5/5: Execute V1, V2, V3 Experiment Notebooks (from Shared Cache)")
+        print(" STEP 5/5: Execute Notebooks from Same-Session T4 Cache")
         print("========================================================================")
         nb_env = os.environ.copy()
         nb_env["T4_EXP_REUSE_CACHE"] = "1"
         nb_env["T4_EXP_SKIP_BUILD"] = "1"
         nb_env["T4_EXP_RUNS"] = str(args.runs)
-        for nb in notebooks:
-            execute_notebook(nb, nb_env)
+        nb_env["FINAL_REPORT_REUSE_CACHE"] = "1"
+        nb_env["FINAL_REPORT_SKIP_BUILD"] = "1"
+        nb_env["FINAL_REPORT_BUILD_DIR"] = str(ctx.build_dir)
+        nb_env["FINAL_REPORT_RAW_DIR"] = str(ctx.raw_dir)
+        nb_env["FINAL_REPORT_RUNS"] = str(args.runs)
+
+        if not args.final_only:
+            for nb in exp_notebooks:
+                execute_notebook(nb, nb_env)
+                exec_list.append(nb)
+        if not args.skip_final_report:
+            execute_notebook(final_notebook, nb_env)
+            exec_list.append(final_notebook)
 
     bundle_path = WORK_ROOT / "output" / "t4_all_experiments_bundle.tar.gz"
     with tarfile.open(bundle_path, "w:gz") as tar:
-        for nb in notebooks:
+        for nb in [*exp_notebooks, final_notebook]:
             if nb.exists():
                 tar.add(nb, arcname=str(nb.relative_to(WORK_ROOT)))
         for sub in ["v1", "v2", "v3"]:
             p = ctx.out_root / sub
             if p.exists():
                 tar.add(p, arcname=str(p.relative_to(WORK_ROOT)))
+        final_out_dir = WORK_ROOT / "output" / "final_report"
+        if final_out_dir.exists():
+            for csv_f in sorted(final_out_dir.glob("*.csv")):
+                tar.add(csv_f, arcname=str(csv_f.relative_to(WORK_ROOT)))
         prof_dir = ctx.raw_dir / "profiling"
         if prof_dir.exists():
             for pattern in ("*.nsys-rep", "*_stats.txt", "*.jpg"):
@@ -149,7 +170,7 @@ def main() -> None:
     print(f" ALL DONE in {time.perf_counter() - t_start:.1f}s")
     print(f" Bundle: {bundle_path} ({bundle_path.stat().st_size / (1024 * 1024):.2f} MB)")
     print(" Executed Notebooks:")
-    for nb in notebooks:
+    for nb in exec_list:
         print(f"   - {nb.relative_to(WORK_ROOT)}")
     print("========================================================================")
 

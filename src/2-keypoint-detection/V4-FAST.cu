@@ -4,8 +4,8 @@
  *        - FAST-9 score kernel with Shared-Memory Tile + 3-px halo (22x22)
  *        - 7x7 Non-Maximum Suppression & atomic compaction
  *        - 1-Bit GPU Radix Sort using Counting Sort (bit 0/1) & `noOneBefore`
- *          computed via Blelloch work-efficient Parallel Exclusive Scan (100% custom CUDA,
- *          no Thrust/CUB/NPP, 100% bit-exact with V0/V1/V2/V3).
+ *          computed via Brent-Kung Parallel Scan (HW4.cu style, stream-safe multi-level
+ *          d_block_sums hierarchy, no Thrust/CUB/NPP, 100% bit-exact with V0/V1/V2/V3).
  * @date 2026-12-06
  */
 
@@ -25,8 +25,6 @@ constexpr int kV4FastTileH = kV4FastBlockY + 2 * kV4FastRadius; // 22
 
 constexpr int kV4RadixBlockSize = 256;
 constexpr int kV4RadixElemsPerBlock = kV4RadixBlockSize * 2; // 512
-
-#define V4_CONFLICT_FREE_OFFSET(n) ((n) >> 5)
 
 __device__ __forceinline__ bool v4_fast_check_continuous_arc(
     const int diffs[16],
@@ -253,7 +251,13 @@ __global__ void v4_fast_nms_compact_kernel(
 }
 
 // =========================================================================
-// 1-BIT RADIX SORT KERNELS (Counting Sort bit 0/1 + Blelloch Scan)
+// 1-BIT RADIX SORT KERNELS (Counting Sort bit 0/1 + Brent-Kung Scan, HW4 style)
+// Luồng xử lý:
+//   1. Pack (score, y, x) -> uint64_t (đảo score để sort giảm dần, giữ thứ tự y->x)
+//   2. Tách từng bit + Brent-Kung scan trong từng block 512 phần tử -> local noOneBefore & block_sums
+//   3. Scan mảng block_sums (1-2 tầng, an toàn khi chạy 2 CUDA streams song song)
+//   4. Scatter bit 0 về đầu (i - noOneBefore), bit 1 về sau (nZeros + noOneBefore)
+//   5. Unpack Top-K uint64_t -> DeviceKeypoint
 // =========================================================================
 
 __global__ void v4_radix_pack_keys_kernel(
@@ -275,57 +279,49 @@ __global__ void v4_radix_pack_keys_kernel(
     } else if (s > static_cast<long long>(max_score_val)) {
         s = static_cast<long long>(max_score_val);
     }
+    // Dùng (max_score_val - s) để Radix Sort tăng dần cho ra score giảm dần
     const std::uint64_t inv_score = static_cast<std::uint64_t>(max_score_val - static_cast<std::uint32_t>(s));
     const std::uint64_t y = static_cast<std::uint64_t>(llroundf(kp.y));
     const std::uint64_t x = static_cast<std::uint64_t>(llroundf(kp.x));
     d_keys[i] = (inv_score << (x_bits + y_bits)) | (y << x_bits) | x;
 }
 
-__device__ __forceinline__ void v4_blelloch_exclusive_scan_512(
-    int* s_scan,
+/**
+ * @brief Brent-Kung work-efficient inclusive scan trên shared memory 512 phần tử (giống HW4.cu).
+ *        Sau khi chạy xong, s_data[i] chứa tổng tiền tố bao gồm cả phần tử i,
+ *        và out_block_sum chứa tổng của cả block 512 phần tử.
+ */
+__device__ __forceinline__ void v4_brent_kung_inclusive_scan_512(
+    int* s_data,
     int tid,
     int& out_block_sum
 ) {
-    constexpr int n = kV4RadixElemsPerBlock;
-    int offset = 1;
-
-    // Up-sweep (Reduction phase)
-    for (int d = n >> 1; d > 0; d >>= 1) {
-        __syncthreads();
-        if (tid < d) {
-            const int ai = offset * (2 * tid + 1) - 1;
-            const int bi = offset * (2 * tid + 2) - 1;
-            s_scan[bi + V4_CONFLICT_FREE_OFFSET(bi)] += s_scan[ai + V4_CONFLICT_FREE_OFFSET(ai)];
+    // Pha 1 (Reduction / Up-sweep): gom tổng theo cây nhị phân
+    for (int stride = 1; stride < kV4RadixElemsPerBlock; stride *= 2) {
+        const int s_idx = (tid + 1) * 2 * stride - 1;
+        if (s_idx < kV4RadixElemsPerBlock) {
+            s_data[s_idx] += s_data[s_idx - stride];
         }
-        offset <<= 1;
+        __syncthreads();
     }
 
     if (tid == 0) {
-        const int last_idx = n - 1 + V4_CONFLICT_FREE_OFFSET(n - 1);
-        out_block_sum = s_scan[last_idx];
-        s_scan[last_idx] = 0;
+        out_block_sum = s_data[kV4RadixElemsPerBlock - 1];
     }
 
-    // Down-sweep phase
-    for (int d = 1; d < n; d <<= 1) {
-        offset >>= 1;
-        __syncthreads();
-        if (tid < d) {
-            const int ai = offset * (2 * tid + 1) - 1;
-            const int bi = offset * (2 * tid + 2) - 1;
-            const int a_off = ai + V4_CONFLICT_FREE_OFFSET(ai);
-            const int b_off = bi + V4_CONFLICT_FREE_OFFSET(bi);
-            const int t = s_scan[a_off];
-            s_scan[a_off] = s_scan[b_off];
-            s_scan[b_off] += t;
+    // Pha 2 (Post-reduction / Down-sweep): phân phối tổng tiền tố xuống các phần tử còn lại
+    for (int stride = kV4RadixBlockSize / 2; stride > 0; stride /= 2) {
+        const int s_idx = (tid + 1) * 2 * stride - 1 + stride;
+        if (s_idx < kV4RadixElemsPerBlock) {
+            s_data[s_idx] += s_data[s_idx - stride];
         }
+        __syncthreads();
     }
-    __syncthreads();
 }
 
 /**
- * @brief Extracts bit `bit` from each 64-bit key and runs Blelloch exclusive scan
- *        to compute local `noOneBefore[i]` within each 512-element block and `block_sums[blockIdx.x]`.
+ * @brief Tách bit `bit` của mỗi khóa 64-bit và chạy Brent-Kung scan trong từng block 512 phần tử
+ *        để tính local `noOneBefore[i]` và tổng số bit 1 của block `d_block_sums[blockIdx.x]`.
  */
 __global__ void v4_radix_bit_scan_block_kernel(
     const std::uint64_t* __restrict__ d_keys,
@@ -334,63 +330,62 @@ __global__ void v4_radix_bit_scan_block_kernel(
     int n,
     int bit
 ) {
-    __shared__ int s_scan[kV4RadixElemsPerBlock + (kV4RadixElemsPerBlock >> 5) + 4];
+    __shared__ int s_data[kV4RadixElemsPerBlock];
     __shared__ int s_block_sum;
 
     const int tid = threadIdx.x;
-    const int base = blockIdx.x * kV4RadixElemsPerBlock;
-    const int idx0 = 2 * tid;
-    const int idx1 = 2 * tid + 1;
-    const int g0 = base + idx0;
-    const int g1 = base + idx1;
+    const int i1 = blockIdx.x * kV4RadixElemsPerBlock + tid;
+    const int i2 = i1 + kV4RadixBlockSize;
 
-    s_scan[idx0 + V4_CONFLICT_FREE_OFFSET(idx0)] = (g0 < n) ? static_cast<int>((d_keys[g0] >> bit) & 1ULL) : 0;
-    s_scan[idx1 + V4_CONFLICT_FREE_OFFSET(idx1)] = (g1 < n) ? static_cast<int>((d_keys[g1] >> bit) & 1ULL) : 0;
+    // Nạp coalesced: mỗi thread nạp 2 phần tử cách nhau kV4RadixBlockSize (256)
+    s_data[tid] = (i1 < n) ? static_cast<int>((d_keys[i1] >> bit) & 1ULL) : 0;
+    s_data[tid + kV4RadixBlockSize] = (i2 < n) ? static_cast<int>((d_keys[i2] >> bit) & 1ULL) : 0;
+    __syncthreads();
 
-    v4_blelloch_exclusive_scan_512(s_scan, tid, s_block_sum);
+    v4_brent_kung_inclusive_scan_512(s_data, tid, s_block_sum);
 
     if (tid == 0) {
         d_block_sums[blockIdx.x] = s_block_sum;
     }
-    if (g0 < n) {
-        d_noOneBefore[g0] = s_scan[idx0 + V4_CONFLICT_FREE_OFFSET(idx0)];
+    // Đổi từ inclusive scan sang exclusive scan (giống HW4.cu)
+    if (i1 < n) {
+        d_noOneBefore[i1] = (tid == 0) ? 0 : s_data[tid - 1];
     }
-    if (g1 < n) {
-        d_noOneBefore[g1] = s_scan[idx1 + V4_CONFLICT_FREE_OFFSET(idx1)];
+    if (i2 < n) {
+        d_noOneBefore[i2] = s_data[tid + kV4RadixBlockSize - 1];
     }
 }
 
 /**
- * @brief Blelloch exclusive scan in-place on block/super-block sum array (<= 512 elements per block).
+ * @brief Brent-Kung exclusive scan tại chỗ trên mảng tổng các block (`d_block_sums` / `d_super_sums`).
+ *        Thay cho spin-wait global trong HW4.cu để chạy an toàn trên 2 CUDA streams đồng thời.
  */
 __global__ void v4_radix_scan_sums_kernel(
     int* __restrict__ d_sums,
     int* __restrict__ d_next_sums,
     int count
 ) {
-    __shared__ int s_scan[kV4RadixElemsPerBlock + (kV4RadixElemsPerBlock >> 5) + 4];
+    __shared__ int s_data[kV4RadixElemsPerBlock];
     __shared__ int s_block_sum;
 
     const int tid = threadIdx.x;
-    const int base = blockIdx.x * kV4RadixElemsPerBlock;
-    const int idx0 = 2 * tid;
-    const int idx1 = 2 * tid + 1;
-    const int g0 = base + idx0;
-    const int g1 = base + idx1;
+    const int i1 = blockIdx.x * kV4RadixElemsPerBlock + tid;
+    const int i2 = i1 + kV4RadixBlockSize;
 
-    s_scan[idx0 + V4_CONFLICT_FREE_OFFSET(idx0)] = (g0 < count) ? d_sums[g0] : 0;
-    s_scan[idx1 + V4_CONFLICT_FREE_OFFSET(idx1)] = (g1 < count) ? d_sums[g1] : 0;
+    s_data[tid] = (i1 < count) ? d_sums[i1] : 0;
+    s_data[tid + kV4RadixBlockSize] = (i2 < count) ? d_sums[i2] : 0;
+    __syncthreads();
 
-    v4_blelloch_exclusive_scan_512(s_scan, tid, s_block_sum);
+    v4_brent_kung_inclusive_scan_512(s_data, tid, s_block_sum);
 
     if (tid == 0 && d_next_sums != nullptr) {
         d_next_sums[blockIdx.x] = s_block_sum;
     }
-    if (g0 < count) {
-        d_sums[g0] = s_scan[idx0 + V4_CONFLICT_FREE_OFFSET(idx0)];
+    if (i1 < count) {
+        d_sums[i1] = (tid == 0) ? 0 : s_data[tid - 1];
     }
-    if (g1 < count) {
-        d_sums[g1] = s_scan[idx1 + V4_CONFLICT_FREE_OFFSET(idx1)];
+    if (i2 < count) {
+        d_sums[i2] = s_data[tid + kV4RadixBlockSize - 1];
     }
 }
 

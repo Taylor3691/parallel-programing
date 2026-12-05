@@ -1,8 +1,8 @@
 """
 @file final_report_utils.py
 @brief Helper utilities for Group03_Final_Report.ipynb (setup, CMake Release build,
-       V0–V3 benchmark execution, GT/parity verification, nsys profiling, charts & galleries).
-@date 2026-12-05
+       V0-V3 benchmark execution, GT/parity verification, nsys profiling, charts & galleries).
+@date 2026-12-06
 """
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,38 @@ VERSION_LABELS = {
     3: "V3 (SMEM+Fusion)",
 }
 
+STAGE_SPECS: list[tuple[str, str, str]] = [
+    ("stage1_prep_ms", "s1_transfer_ms", "Stage 1: Preprocessing"),
+    ("stage2_fast_ms", "s2_transfer_ms", "Stage 2: FAST-9 + NMS + Top-K"),
+    ("stage3_brief_ms", "s3_transfer_ms", "Stage 3: BRIEF-256"),
+    ("stage4_matching_ms", "s4_transfer_ms", "Stage 4: Matching (Hamming)"),
+    ("stage5_homography_ms", "s5_transfer_ms", "Stage 5: RANSAC DLT"),
+    ("stage6_warping_ms", "s6_transfer_ms", "Stage 6: Warping & Blending"),
+]
+
+SUBSTEP_SPECS: list[tuple[str, str, str]] = [
+    ("s1_grayscale_ms", "Stage 1", "Grayscale BT.601"),
+    ("s1_blur_ms", "Stage 1", "Gaussian Blur 5×5"),
+    ("s2_candidate_filter_ms", "Stage 2", "Candidate Filter (4-pt)"),
+    ("s2_circle_test_ms", "Stage 2", "Circle Test (16-pt)"),
+    ("s2_score_ms", "Stage 2", "FAST Score Kernel"),
+    ("s2_nms_ms", "Stage 2", "NMS 7×7 (+ atomicAdd)"),
+    ("s2_topk_ms", "Stage 2", "Top-K Selection (Bitonic Sort)"),
+    ("s3_pattern_ms", "Stage 3", "Sampling Pattern"),
+    ("s3_border_check_ms", "Stage 3", "Border Check"),
+    ("s3_descriptor_ms", "Stage 3", "Descriptor Packing 256-bit"),
+    ("s4_validation_ms", "Stage 4", "Input Validation"),
+    ("s4_hamming_ms", "Stage 4", "Hamming + 1NN/2NN"),
+    ("s4_search_ms", "Stage 4", "Search (V0 separate)"),
+    ("s4_filtering_ms", "Stage 4", "Ratio Filter & Sort"),
+    ("s5_sampling_ms", "Stage 5", "LCG 4-Point Sampling"),
+    ("s5_dlt_solve_ms", "Stage 5", "Normalized DLT 8×8 (FP64)"),
+    ("s5_evaluation_ms", "Stage 5", "Reprojection & Inlier Count"),
+    ("s6_canvas_ms", "Stage 6", "Canvas Bounds & H^-1 (Host)"),
+    ("s6_warping_ms", "Stage 6", "Inverse Bilinear / Mask B"),
+    ("s6_blending_ms", "Stage 6", "Separable L1 DT & Feather Blend"),
+]
+
 
 @dataclass
 class ReportContext:
@@ -47,16 +80,19 @@ class ReportContext:
     work_root: Path
     build_dir: Path
     out_root: Path
+    raw_dir: Path
     stitch_bin: Path
     gpu_name: str
     cuda_arch: str
     has_nsys: bool
     runs: int
+    reuse_existing: bool
     run_challenging: bool
     run_nsys: bool
     run_full_stage_tests: bool
     all_pairs: list[dict[str, Any]]
     std_pairs: list[dict[str, Any]]
+    nsys_stats: dict[int, str] = field(default_factory=dict)
 
 
 def sh(cmd: str | list[str], cwd: Path | None = None) -> tuple[int, str]:
@@ -110,6 +146,10 @@ def setup_and_build(
     if Path("/usr/local/cuda/bin").exists() and "/usr/local/cuda/bin" not in os.environ.get("PATH", ""):
         os.environ["PATH"] = "/usr/local/cuda/bin:" + os.environ.get("PATH", "")
 
+    if "FINAL_REPORT_RUNS" in os.environ:
+        runs = int(os.environ["FINAL_REPORT_RUNS"])
+    reuse_existing = os.environ.get("FINAL_REPORT_REUSE_CACHE", "0") == "1"
+
     rc_gpu, gpu_csv = sh(
         "nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv,noheader",
         cwd=work_root,
@@ -145,48 +185,57 @@ def setup_and_build(
         ("g++ / CMake", f"{gxx_ver.splitlines()[0]} | {cmake_ver.splitlines()[0]}"),
         ("Nsight Systems (nsys)", nsys_ver.splitlines()[0] if has_nsys else "Not installed"),
         ("Python", sys.version.split()[0]),
+        ("Benchmark Runs", f"1 warm-up + {runs} timed runs"),
+        ("Cache Mode (reuse_existing)", str(reuse_existing)),
     ], columns=["Thành phần", "Thông số môi trường"])
     display(hw_df)
 
     if shutil.which("sha256sum") and (work_root / "datasets/checksums.sha256").exists():
-        rc_sha, sha_out = sh("sha256sum -c checksums.sha256 | tail -n 5", cwd=work_root / "datasets")
-        print(f"[Dataset SHA-256] exit={rc_sha}")
-        if sha_out:
-            print(sha_out)
+        rc_sha, sha_out = sh(["sha256sum", "-c", "checksums.sha256"], cwd=work_root / "datasets")
+        sha_lines = [ln for ln in sha_out.splitlines() if ln.strip()]
+        ok_count = sum(1 for ln in sha_lines if ln.endswith(": OK"))
+        print(f"[Dataset SHA-256] exit={rc_sha} ({ok_count}/{len(sha_lines)} OK)")
+        if sha_lines:
+            print("\n".join(sha_lines[-5:]))
+        assert rc_sha == 0, "Dataset SHA-256 checksum verification failed!"
 
-    is_colab = Path("/content").exists()
-    if is_colab and not shutil.which("ninja"):
-        sh("apt-get update -qq && apt-get install -y -qq ninja-build", cwd=work_root)
-
-    build_dir = work_root / "build-final-report"
     out_root = work_root / "output" / "final_report"
     out_root.mkdir(parents=True, exist_ok=True)
-
-    cmake_cmd = [
-        "cmake", "-S", ".", "-B", str(build_dir),
-        "-DCMAKE_BUILD_TYPE=Release",
-        f"-DCMAKE_CUDA_ARCHITECTURES={cuda_arch}",
-    ]
-    if shutil.which("ninja"):
-        cmake_cmd += ["-G", "Ninja"]
-    if nvcc_bin := shutil.which("nvcc"):
-        cmake_cmd += [f"-DCMAKE_CUDA_COMPILER={nvcc_bin}"]
-
-    rc_cfg, cfg_out = sh(cmake_cmd, cwd=work_root)
-    print(cfg_out)
-    assert rc_cfg == 0, "CMake configure failed!"
-
-    targets = ["stitch", "test_cuda_foundation", "test_benchmark", "test_v2_pipeline", "test_v3_pipeline"]
-    if run_full_stage_tests:
-        targets += ["test_v3_stage1", "test_v3_stage3", "test_v3_stage4", "test_v3_stage6"]
-
-    rc_bld, bld_out = sh(["cmake", "--build", str(build_dir), "--target", *targets, "-j"], cwd=work_root)
-    print("\n".join(bld_out.splitlines()[-20:]))
-    assert rc_bld == 0, "CMake build failed!"
-
+    raw_dir = Path(os.environ["FINAL_REPORT_RAW_DIR"]) if "FINAL_REPORT_RAW_DIR" in os.environ else (out_root / "raw")
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    build_dir = Path(os.environ["FINAL_REPORT_BUILD_DIR"]) if "FINAL_REPORT_BUILD_DIR" in os.environ else (work_root / "build-final-report")
     stitch_bin = build_dir / "stitch"
-    assert stitch_bin.exists(), f"Missing binary: {stitch_bin}"
 
+    skip_build = (os.environ.get("FINAL_REPORT_SKIP_BUILD", "0") == "1") and stitch_bin.exists()
+    if skip_build:
+        print(f"[Build] Reusing prebuilt binaries in {build_dir} (FINAL_REPORT_SKIP_BUILD=1)")
+    else:
+        if Path("/content").exists() and not shutil.which("ninja"):
+            sh("apt-get update -qq && apt-get install -y -qq ninja-build", cwd=work_root)
+
+        cmake_cmd = [
+            "cmake", "-S", ".", "-B", str(build_dir),
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DCMAKE_CUDA_ARCHITECTURES={cuda_arch}",
+        ]
+        if shutil.which("ninja"):
+            cmake_cmd += ["-G", "Ninja"]
+        if nvcc_bin := shutil.which("nvcc"):
+            cmake_cmd += [f"-DCMAKE_CUDA_COMPILER={nvcc_bin}"]
+
+        rc_cfg, cfg_out = sh(cmake_cmd, cwd=work_root)
+        print(cfg_out)
+        assert rc_cfg == 0, "CMake configure failed!"
+
+        targets = ["stitch", "test_cuda_foundation", "test_benchmark", "test_v2_pipeline", "test_v3_pipeline"]
+        if run_full_stage_tests:
+            targets += ["test_v3_stage1", "test_v3_stage3", "test_v3_stage4", "test_v3_stage6"]
+
+        rc_bld, bld_out = sh(["cmake", "--build", str(build_dir), "--target", *targets, "-j"], cwd=work_root)
+        print("\n".join(bld_out.splitlines()[-20:]))
+        assert rc_bld == 0, "CMake build failed!"
+
+    assert stitch_bin.exists(), f"Missing binary: {stitch_bin}"
     all_pairs = load_dataset_pairs(work_root, include_challenging=run_challenging)
     std_pairs = [p for p in all_pairs if p["category"] == "standard"]
     print(f"[READY] Built {stitch_bin} for sm_{cuda_arch} ({gpu_name}). Loaded {len(all_pairs)} pairs.")
@@ -195,11 +244,13 @@ def setup_and_build(
         work_root=work_root,
         build_dir=build_dir,
         out_root=out_root,
+        raw_dir=raw_dir,
         stitch_bin=stitch_bin,
         gpu_name=gpu_name,
         cuda_arch=cuda_arch,
         has_nsys=has_nsys,
         runs=runs,
+        reuse_existing=reuse_existing,
         run_challenging=run_challenging,
         run_nsys=run_nsys,
         run_full_stage_tests=run_full_stage_tests,
@@ -266,39 +317,90 @@ def compute_ssim_rgb(img1: np.ndarray, img2: np.ndarray) -> float:
     return float(np.mean(num / np.maximum(den, 1e-12)))
 
 
+def compute_overlap_ncc_iou(im1: np.ndarray, im2: np.ndarray) -> tuple[float, float]:
+    """Compute normalized cross-correlation (NCC) on overlap and non-black Mask IoU."""
+    hh, ww = min(im1.shape[0], im2.shape[0]), min(im1.shape[1], im2.shape[1])
+    c1, c2 = im1[:hh, :ww], im2[:hh, :ww]
+    m1 = np.any(c1 > 0, axis=2)
+    m2 = np.any(c2 > 0, axis=2)
+    inter = m1 & m2
+    union = m1 | m2
+    iou = float(inter.sum()) / float(max(int(union.sum()), 1))
+    if not np.any(inter):
+        return 0.0, round(iou, 4)
+    g1 = cv2.cvtColor(c1, cv2.COLOR_BGR2GRAY).astype(np.float64)[inter]
+    g2 = cv2.cvtColor(c2, cv2.COLOR_BGR2GRAY).astype(np.float64)[inter]
+    g1 -= g1.mean()
+    g2 -= g2.mean()
+    ncc = float((g1 * g2).sum() / (math.sqrt(float((g1 ** 2).sum() * (g2 ** 2).sum())) + 1e-12))
+    return round(ncc, 4), round(iou, 4)
+
+
 def compare_panoramas(ref_path: Path, cand_path: Path) -> dict[str, float]:
-    """Compute MAE, PSNR, SSIM, and max_px_diff between two saved panorama images."""
+    """Compute MAE, PSNR, SSIM, max_px_diff, Overlap NCC, and Mask IoU between two panoramas."""
     im1 = cv2.imread(str(ref_path))
     im2 = cv2.imread(str(cand_path))
     if im1 is None or im2 is None:
-        return {"mae": float("nan"), "psnr": float("nan"), "ssim": float("nan"), "max_px_diff": float("nan")}
+        return {
+            "mae": float("nan"),
+            "psnr": float("nan"),
+            "ssim": float("nan"),
+            "max_px_diff": float("nan"),
+            "overlap_ncc": float("nan"),
+            "mask_iou": float("nan"),
+        }
     hh, ww = min(im1.shape[0], im2.shape[0]), min(im1.shape[1], im2.shape[1])
     c1, c2 = im1[:hh, :ww], im2[:hh, :ww]
     diff = np.abs(c1.astype(np.float64) - c2.astype(np.float64))
     mae = float(diff.mean())
     mse = float((diff ** 2).mean())
     psnr = 99.99 if mse <= 1e-12 else float(10.0 * math.log10((255.0 ** 2) / mse))
-    return {"mae": mae, "psnr": psnr, "ssim": compute_ssim_rgb(c1, c2), "max_px_diff": float(diff.max())}
+    ncc, iou = compute_overlap_ncc_iou(c1, c2)
+    return {
+        "mae": mae,
+        "psnr": psnr,
+        "ssim": compute_ssim_rgb(c1, c2),
+        "max_px_diff": float(diff.max()),
+        "overlap_ncc": ncc,
+        "mask_iou": iou,
+    }
 
 
 def run_stitch(ctx: ReportContext, pair: dict[str, Any], version: int) -> dict[str, Any]:
-    """Run ./stitch for one dataset pair & version and parse its companion JSON report."""
-    out_dir = ctx.out_root / f"v{version}" / pair["size"] / pair["category"]
+    """Run ./stitch (or load from cache when reuse_existing=True) and parse companion JSON."""
+    out_dir = ctx.raw_dir / f"v{version}" / pair["size"] / pair["category"]
     out_dir.mkdir(parents=True, exist_ok=True)
     out_img = out_dir / f"{pair['pair_id']}.jpg"
     out_json = out_img.with_suffix(".json")
+    status_json = out_dir / f"{pair['pair_id']}.status.json"
 
-    cmd = [
-        str(ctx.stitch_bin),
-        str(pair["left_path"]),
-        str(pair["right_path"]),
-        str(out_img),
-        "--version", str(version),
-        "--runs", str(ctx.runs),
-    ]
-    rc, log_txt = sh(cmd, cwd=ctx.work_root)
     gt_data = json.loads(pair["pair_json_path"].read_text(encoding="utf-8"))
     H_gt = [float(v) for row in gt_data["homography_b_to_a"] for v in row]
+
+    used_cache = False
+    if ctx.reuse_existing and (out_json.exists() or status_json.exists()):
+        used_cache = True
+        if out_json.exists():
+            success = True
+            err_msg = ""
+        else:
+            st = json.loads(status_json.read_text(encoding="utf-8"))
+            success = False
+            err_msg = st.get("error", "cached failure")
+    else:
+        cmd = [
+            str(ctx.stitch_bin),
+            str(pair["left_path"]),
+            str(pair["right_path"]),
+            str(out_img),
+            "--version", str(version),
+            "--runs", str(ctx.runs),
+        ]
+        rc, log_txt = sh(cmd, cwd=ctx.work_root)
+        success = (rc == 0 and out_json.exists())
+        err_msg = "" if success else (log_txt.splitlines()[-1] if log_txt else f"exit={rc}")
+        if not success:
+            status_json.write_text(json.dumps({"success": False, "error": err_msg}), encoding="utf-8")
 
     rec: dict[str, Any] = {
         "version": version,
@@ -312,11 +414,12 @@ def run_stitch(ctx: ReportContext, pair: dict[str, Any], version: int) -> dict[s
         "output_image": out_img,
         "output_json": out_json,
         "H_gt": H_gt,
-        "success": (rc == 0 and out_json.exists()),
-        "error": "" if rc == 0 else (log_txt.splitlines()[-1] if log_txt else f"exit={rc}"),
+        "success": success,
+        "error": err_msg,
+        "cached": used_cache,
     }
 
-    if rec["success"]:
+    if success:
         data = json.loads(out_json.read_text(encoding="utf-8"))
         rec["gpu_name"] = data.get("gpu_name", ctx.gpu_name)
         rec["keypoints_left"] = int(data["keypoints_left"])
@@ -351,8 +454,9 @@ def run_version_suite(ctx: ReportContext, version: int) -> pd.DataFrame:
     t0 = time.perf_counter()
     for idx, pair in enumerate(ctx.all_pairs, 1):
         rec = run_stitch(ctx, pair, version)
+        src_tag = "cache" if rec["cached"] else "live"
         status = f"{rec['avg_total_kernel_ms']:.2f} ms" if rec["success"] else f"EXPECTED FAIL ({rec['error'][:48]})"
-        print(f"[V{version}] ({idx:02d}/{len(ctx.all_pairs)}) {pair['size']:6s}/{pair['category']:11s}/{pair['pair_id']} -> {status}")
+        print(f"[V{version}|{src_tag}] ({idx:02d}/{len(ctx.all_pairs)}) {pair['size']:6s}/{pair['category']:11s}/{pair['pair_id']} -> {status}")
         rows.append(rec)
     print(f"==> Finished V{version} in {time.perf_counter() - t0:.1f}s on {ctx.gpu_name}\n")
     return pd.DataFrame(rows)
@@ -391,13 +495,20 @@ def _extract_nsys_cuda_summary(raw_output: str) -> str:
 
 
 def run_nsys_4k(ctx: ReportContext, version: int, runs: int = 2) -> str:
-    """Run Nsight Systems profiling on 4K site_01_pair_01 and return the stats summary."""
+    """Run (or load cached) Nsight Systems profiling on 4K site_01_pair_01 and return stats."""
+    prof_dir = ctx.raw_dir / "profiling"
+    prof_dir.mkdir(parents=True, exist_ok=True)
+    stats_file = prof_dir / f"v{version}_4k_stats.txt"
+
+    if ctx.reuse_existing and stats_file.exists():
+        summary = _extract_nsys_cuda_summary(stats_file.read_text(encoding="utf-8"))
+        ctx.nsys_stats[version] = summary
+        return summary
     if not ctx.run_nsys:
         return "[SKIP] RUN_NSYS=False."
     if not ctx.has_nsys:
         return "[SKIP] nsys không được cài đặt trong môi trường này."
-    prof_dir = ctx.out_root / "profiling"
-    prof_dir.mkdir(parents=True, exist_ok=True)
+
     left = ctx.work_root / "datasets/processed/large/standard/site_01_pair_01_left_3840x2160.jpg"
     right = ctx.work_root / "datasets/processed/large/standard/site_01_pair_01_right_3840x2160.jpg"
     out_img = prof_dir / f"v{version}_4k.jpg"
@@ -412,8 +523,111 @@ def run_nsys_4k(ctx: ReportContext, version: int, runs: int = 2) -> str:
     if rc != 0:
         return f"[WARN] nsys exited with code {rc}:\n" + "\n".join(out.splitlines()[-25:])
     summary = _extract_nsys_cuda_summary(out) or "\n".join(out.splitlines()[-40:])
-    (prof_dir / f"v{version}_4k_stats.txt").write_text(summary + "\n", encoding="utf-8")
+    stats_file.write_text(summary + "\n", encoding="utf-8")
+    ctx.nsys_stats[version] = summary
     return summary
+
+
+def parse_nsys_summary_metrics(stats_txt: str) -> dict[str, Any]:
+    """Parse key CUDA API, kernel, and PCIe size metrics from an nsys stats text report."""
+    metrics: dict[str, Any] = {
+        "cudaMalloc_calls": 0,
+        "cudaMalloc_ms": 0.0,
+        "cudaFree_calls": 0,
+        "cudaFree_ms": 0.0,
+        "cudaMemcpyAsync_calls": 0,
+        "cudaMemcpyAsync_ms": 0.0,
+        "total_gpu_kern_ms": 0.0,
+        "top_kernel_name": "N/A",
+        "top_kernel_ms": 0.0,
+        "top_kernel_pct": 0.0,
+        "h2d_mb": 0.0,
+        "d2h_mb": 0.0,
+    }
+    if not stats_txt or stats_txt.startswith("[SKIP]") or stats_txt.startswith("[WARN]"):
+        return metrics
+
+    section = ""
+    api_re = re.compile(
+        r"^\s*[\d.]+\s+([\d,]+)\s+([\d,]+)\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+(\S+)\s*$"
+    )
+    kern_re = re.compile(
+        r"^\s*([\d.]+)\s+([\d,]+)\s+([\d,]+)\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+(.+?)\s*$"
+    )
+    mem_size_re = re.compile(
+        r"^\s*([\d,]+\.\d+)\s+([\d,]+)\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+\s+(\[CUDA .+\])\s*$"
+    )
+
+    for ln in stats_txt.splitlines():
+        if "cuda_api_sum" in ln or "CUDA API Summary" in ln:
+            section = "api"
+            continue
+        if "cuda_gpu_kern_sum" in ln or "CUDA GPU Kernel Summary" in ln:
+            section = "kern"
+            continue
+        if "cuda_gpu_mem_time_sum" in ln or "CUDA GPU Memory Time" in ln:
+            section = "mem_time"
+            continue
+        if "cuda_gpu_mem_size_sum" in ln or "CUDA GPU Memory Size" in ln:
+            section = "mem_size"
+            continue
+
+        if section == "api":
+            m = api_re.match(ln)
+            if m:
+                ns_val = float(m.group(1).replace(",", ""))
+                calls = int(m.group(2).replace(",", ""))
+                name = m.group(3)
+                if name == "cudaMalloc":
+                    metrics["cudaMalloc_calls"] = calls
+                    metrics["cudaMalloc_ms"] = round(ns_val / 1e6, 2)
+                elif name == "cudaFree":
+                    metrics["cudaFree_calls"] = calls
+                    metrics["cudaFree_ms"] = round(ns_val / 1e6, 2)
+                elif name == "cudaMemcpyAsync":
+                    metrics["cudaMemcpyAsync_calls"] = calls
+                    metrics["cudaMemcpyAsync_ms"] = round(ns_val / 1e6, 2)
+        elif section == "kern":
+            m = kern_re.match(ln)
+            if m:
+                pct = float(m.group(1))
+                ms_val = float(m.group(2).replace(",", "")) / 1e6
+                kname = m.group(4).split("(", 1)[0].replace("<unnamed>::", "").replace("void ", "").strip()
+                metrics["total_gpu_kern_ms"] = round(metrics["total_gpu_kern_ms"] + ms_val, 2)
+                if ms_val > metrics["top_kernel_ms"]:
+                    metrics["top_kernel_ms"] = round(ms_val, 2)
+                    metrics["top_kernel_pct"] = round(pct, 1)
+                    metrics["top_kernel_name"] = kname
+        elif section == "mem_size":
+            m = mem_size_re.match(ln)
+            if m:
+                mb_val = float(m.group(1).replace(",", ""))
+                op = m.group(3)
+                if "Host-to-Device" in op:
+                    metrics["h2d_mb"] = round(mb_val, 2)
+                elif "Device-to-Host" in op:
+                    metrics["d2h_mb"] = round(mb_val, 2)
+    return metrics
+
+
+def show_nsys_comparison_table(ctx: ReportContext) -> None:
+    """Display a side-by-side Nsight Systems 4K comparison across profiled versions (V1, V2, V3)."""
+    rows = []
+    for v in sorted(ctx.nsys_stats):
+        m = parse_nsys_summary_metrics(ctx.nsys_stats[v])
+        rows.append({
+            "Version": f"V{v}",
+            "cudaMalloc (calls / ms)": f"{m['cudaMalloc_calls']} / {m['cudaMalloc_ms']:.2f}",
+            "cudaFree (calls / ms)": f"{m['cudaFree_calls']} / {m['cudaFree_ms']:.2f}",
+            "cudaMemcpyAsync (calls)": m["cudaMemcpyAsync_calls"],
+            "H2D Traffic (MB)": m["h2d_mb"],
+            "D2H Traffic (MB)": m["d2h_mb"],
+            "Total GPU Kernel (ms)": m["total_gpu_kern_ms"],
+            "Top Kernel": f"{m['top_kernel_name']} ({m['top_kernel_pct']:.1f}%)",
+        })
+    if rows:
+        print(f"=== NSIGHT SYSTEMS 4K COMPARISON (site_01_pair_01, {ctx.gpu_name}) ===")
+        display(pd.DataFrame(rows))
 
 
 def show_nsys_and_images(
@@ -424,7 +638,7 @@ def show_nsys_and_images(
 ) -> None:
     """Run nsys profiling for a version and optionally display reference timeline images."""
     nsys_txt = run_nsys_4k(ctx, version, runs=runs)
-    rep_file = ctx.out_root / "profiling" / f"v{version}_4k.nsys-rep"
+    rep_file = ctx.raw_dir / "profiling" / f"v{version}_4k.nsys-rep"
     print(f"=== NSIGHT SYSTEMS SUMMARY: V{version} (4K, {ctx.gpu_name}) ===")
     print(nsys_txt)
     if rep_file.exists():
@@ -440,6 +654,253 @@ def _std_ok(df: pd.DataFrame) -> pd.DataFrame:
     return df[(df["category"] == "standard") & (df["success"])].copy()
 
 
+def _build_verification_tables(
+    df_ref: pd.DataFrame,
+    df_cur: pd.DataFrame,
+    ref_label: str,
+    cur_label: str,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build per-pair verification table (all 24 pairs) and group-average summary."""
+    rows = []
+    for _, rc in df_cur.iterrows():
+        rr = df_ref[(df_ref["pair_id"] == rc["pair_id"]) & (df_ref["size"] == rc["size"])].iloc[0]
+        if rc["success"] and rr["success"]:
+            mace_cr = compute_mace(rc["homography"], rr["homography"], rc["width"], rc["height"])
+            max_h_diff = max(abs(a - b) for a, b in zip(rc["homography"], rr["homography"]))
+            im_m = compare_panoramas(rr["output_image"], rc["output_image"])
+            rows.append({
+                "Size": rc["size"],
+                "Category": rc["category"],
+                "Pair": rc["pair_id"],
+                f"Kps({ref_label}|{cur_label})": f"{int(rr['keypoints_left'])}/{int(rr['keypoints_right'])} | {int(rc['keypoints_left'])}/{int(rc['keypoints_right'])}",
+                f"Inliers({ref_label}|{cur_label})": f"{int(rr['inliers'])} | {int(rc['inliers'])}",
+                f"MACE({ref_label},GT)": round(rr["mace_gt"], 3),
+                f"MACE({cur_label},GT)": round(rc["mace_gt"], 3),
+                f"MACE({cur_label},{ref_label})": round(mace_cr, 3),
+                "max_H_diff": f"{max_h_diff:.2e}",
+                "max_px_diff": int(im_m["max_px_diff"]),
+                "MAE": round(im_m["mae"], 3),
+                "PSNR(dB)": round(im_m["psnr"], 2),
+                "SSIM": round(im_m["ssim"], 5),
+                "Overlap NCC": im_m["overlap_ncc"],
+                "Mask IoU": im_m["mask_iou"],
+                "Status": "PASS",
+            })
+        else:
+            rows.append({
+                "Size": rc["size"],
+                "Category": rc["category"],
+                "Pair": rc["pair_id"],
+                f"Kps({ref_label}|{cur_label})": "—",
+                f"Inliers({ref_label}|{cur_label})": "—",
+                f"MACE({ref_label},GT)": round(rr["mace_gt"], 3) if rr["success"] else None,
+                f"MACE({cur_label},GT)": None,
+                f"MACE({cur_label},{ref_label})": None,
+                "max_H_diff": "—",
+                "max_px_diff": None,
+                "MAE": None,
+                "PSNR(dB)": None,
+                "SSIM": None,
+                "Overlap NCC": None,
+                "Mask IoU": None,
+                "Status": f"Expected Fail ({rc['error'][:36]})",
+            })
+    corr_df = pd.DataFrame(rows)
+    ok_df = corr_df[corr_df["Status"] == "PASS"]
+    grp_cols = [
+        f"MACE({ref_label},GT)", f"MACE({cur_label},GT)", f"MACE({cur_label},{ref_label})",
+        "MAE", "PSNR(dB)", "SSIM", "Overlap NCC", "Mask IoU",
+    ]
+    grp_df = ok_df.groupby("Category")[grp_cols].mean(numeric_only=True).round(4) if len(ok_df) > 0 else pd.DataFrame()
+    return corr_df, grp_df
+
+
+def _build_overall_table(
+    ctx: ReportContext,
+    dfs: dict[int, pd.DataFrame],
+    target_v: int,
+    prev_v: int,
+    standard_only: bool,
+) -> pd.DataFrame:
+    """Build overall performance comparison table for target_v vs prev_v (and V0)."""
+    def filt(df: pd.DataFrame) -> pd.DataFrame:
+        return _std_ok(df) if standard_only else df[df["success"]].copy()
+
+    cur_df = filt(dfs[target_v])
+    prev_df = filt(dfs[prev_v])
+    v0_df = filt(dfs[0]) if 0 in dfs else None
+
+    rows = []
+    for sz in SIZE_ORDER:
+        sc = cur_df[cur_df["size"] == sz]
+        sp = prev_df[prev_df["size"] == sz]
+        tc_wall = sc["avg_total_kernel_ms"].mean()
+        tc_comp = sc["avg_pure_compute_ms"].mean()
+        tc_xfer = sc["avg_host_device_transfer_ms"].mean()
+        tc_gpux = tc_comp + tc_xfer
+        tp_wall = sp["avg_total_kernel_ms"].mean()
+        tp_comp = sp["avg_pure_compute_ms"].mean()
+        row: dict[str, Any] = {
+            "GPU": ctx.gpu_name,
+            "Độ phân giải": SIZE_LABELS[sz],
+            "Pairs": len(sc),
+            f"V{prev_v} Wall (ms)": round(tp_wall, 2),
+            f"V{target_v} PureComp (ms)": round(tc_comp, 2),
+            f"V{target_v} PCIe Xfer (ms)": round(tc_xfer, 2),
+            f"V{target_v} GPU+Xfer (ms)": round(tc_gpux, 2),
+            f"V{target_v} Host Glue (ms)": round(sc["avg_host_overhead_ms"].mean(), 2),
+            f"V{target_v} Wall Avg (ms)": round(tc_wall, 2),
+            f"V{target_v} Min / Max (ms)": f"{sc['min_total_kernel_ms'].min():.2f} / {sc['max_total_kernel_ms'].max():.2f}",
+            "Spd(Compute)": f"{tp_comp / tc_comp:.2f}×",
+            f"Spd(Wall vs V{prev_v})": f"{tp_wall / tc_wall:.2f}×",
+            f"V{target_v} FPS": round(1000.0 / tc_wall, 2),
+        }
+        if v0_df is not None and prev_v != 0:
+            t0 = v0_df[v0_df["size"] == sz]["avg_total_kernel_ms"].mean()
+            row["V0 CPU (ms)"] = round(t0, 2)
+            row["Spd(Wall vs V0)"] = f"{t0 / tc_wall:.2f}×"
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _build_io_e2e_table(
+    df_prev: pd.DataFrame,
+    df_cur: pd.DataFrame,
+    prev_label: str,
+    cur_label: str,
+) -> pd.DataFrame:
+    """Build Disk I/O and End-to-End wall clock summary across resolutions."""
+    sp_std, sc_std = _std_ok(df_prev), _std_ok(df_cur)
+    rows = []
+    for sz in SIZE_ORDER:
+        sp = sp_std[sp_std["size"] == sz]
+        sc = sc_std[sc_std["size"] == sz]
+        rows.append({
+            "Độ phân giải": SIZE_LABELS[sz],
+            f"{prev_label} Read (ms)": round(sp["io_read_ms"].mean(), 2),
+            f"{prev_label} Write (ms)": round(sp["io_write_ms"].mean(), 2),
+            f"{prev_label} E2E (ms)": round(sp["end_to_end_ms"].mean(), 2),
+            f"{cur_label} Read (ms)": round(sc["io_read_ms"].mean(), 2),
+            f"{cur_label} Write (ms)": round(sc["io_write_ms"].mean(), 2),
+            f"{cur_label} E2E (ms)": round(sc["end_to_end_ms"].mean(), 2),
+        })
+    return pd.DataFrame(rows)
+
+
+def _build_stage_comparison_table(
+    df_ref: pd.DataFrame,
+    df_cur: pd.DataFrame,
+    ref_label: str,
+    cur_label: str,
+) -> pd.DataFrame:
+    """Build 6-stage compute comparison table across all 3 resolutions."""
+    sr_std, sc_std = _std_ok(df_ref), _std_ok(df_cur)
+    rows = []
+    for sz in SIZE_ORDER:
+        sr = sr_std[sr_std["size"] == sz]
+        sc = sc_std[sc_std["size"] == sz]
+        tot_c = sc["avg_total_kernel_ms"].mean()
+        for col, _, name in STAGE_SPECS:
+            vr = sr[f"avg_{col}"].mean()
+            vc = sc[f"avg_{col}"].mean()
+            rows.append({
+                "Size": sz,
+                "Stage": name,
+                f"{ref_label} (ms)": round(vr, 3),
+                f"{cur_label} (ms)": round(vc, 3),
+                f"{cur_label} Min/Max (ms)": f"{sc[f'min_{col}'].min():.3f} / {sc[f'max_{col}'].max():.3f}",
+                f"{cur_label} Share (%)": round(100.0 * vc / tot_c, 1),
+                f"Speedup ({ref_label}/{cur_label})": f"{vr / max(vc, 1e-6):.2f}×",
+            })
+    return pd.DataFrame(rows)
+
+
+def _build_transfer_table(
+    df_ref: pd.DataFrame,
+    df_cur: pd.DataFrame,
+    ref_label: str,
+    cur_label: str,
+) -> pd.DataFrame:
+    """Build PCIe transfer (s1..s6 + total) and Host Glue comparison table across 3 resolutions."""
+    sr_std, sc_std = _std_ok(df_ref), _std_ok(df_cur)
+    xfer_keys = [f"s{i}_transfer_ms" for i in range(1, 7)] + ["host_device_transfer_ms", "host_overhead_ms"]
+    rows = []
+    for sz in SIZE_ORDER:
+        sr = sr_std[sr_std["size"] == sz]
+        sc = sc_std[sc_std["size"] == sz]
+        for k in xfer_keys:
+            vr = sr[f"avg_{k}"].mean()
+            vc = sc[f"avg_{k}"].mean()
+            rows.append({
+                "Size": sz,
+                "Metric": k,
+                f"{ref_label} (ms)": round(vr, 3),
+                f"{cur_label} (ms)": round(vc, 3),
+                f"{cur_label} Min/Max (ms)": f"{sc[f'min_{k}'].min():.3f} / {sc[f'max_{k}'].max():.3f}",
+                "Ratio": f"{vr / max(vc, 1e-6):.2f}×" if vc > 1e-6 else "—",
+            })
+    return pd.DataFrame(rows)
+
+
+def _build_substeps_table(
+    df_ref: pd.DataFrame,
+    df_cur: pd.DataFrame,
+    ref_label: str,
+    cur_label: str,
+    size: str = "large",
+) -> pd.DataFrame:
+    """Build 20-substep timing breakdown for a given resolution."""
+    sr = _std_ok(df_ref)
+    sc = _std_ok(df_cur)
+    sr_sz = sr[sr["size"] == size]
+    sc_sz = sc[sc["size"] == size]
+    rows = []
+    for key, st_name, desc in SUBSTEP_SPECS:
+        vr = sr_sz[f"avg_{key}"].mean()
+        vc = sc_sz[f"avg_{key}"].mean()
+        rows.append({
+            "Stage": st_name,
+            "Key": key,
+            "Sub-step": desc,
+            f"{ref_label} (ms)": round(vr, 4),
+            f"{cur_label} (ms)": round(vc, 4),
+            f"{cur_label} Min/Max (ms)": f"{sc_sz[f'min_{key}'].min():.4f} / {sc_sz[f'max_{key}'].max():.4f}",
+            "Speedup": f"{vr / max(vc, 1e-6):.2f}×" if vc > 1e-6 else "—",
+        })
+    return pd.DataFrame(rows)
+
+
+def _plot_4k_bottleneck_bar(df_std: pd.DataFrame, title: str, ax: plt.Axes | None = None) -> None:
+    """Plot horizontal bar breakdown of 4K wall time components."""
+    g4 = df_std[df_std["size"] == "large"]
+    parts = {
+        "Host Glue Overhead": g4["avg_host_overhead_ms"].mean(),
+        "PCIe Transfer (H2D+D2H)": g4["avg_host_device_transfer_ms"].mean(),
+        "Stage 6 (Warp+Blend)": g4["avg_stage6_warping_ms"].mean(),
+        "Stage 5 (RANSAC DLT)": g4["avg_stage5_homography_ms"].mean(),
+        "Stage 2 (FAST-9)": g4["avg_stage2_fast_ms"].mean(),
+        "Stages 1+3+4": (
+            g4["avg_stage1_prep_ms"] + g4["avg_stage3_brief_ms"] + g4["avg_stage4_matching_ms"]
+        ).mean(),
+    }
+    standalone = ax is None
+    if standalone:
+        fig, ax = plt.subplots(figsize=(9.5, 4.0))
+    keys = list(parts.keys())[::-1]
+    vals = list(parts.values())[::-1]
+    ax.barh(keys, vals, color=["#4C72B0", "#55A868", "#8172B3", "#937860", "#DD8452", "#C44E52"])
+    ax.set_xlabel("Thời gian trung bình @ 4K (ms)")
+    ax.set_title(title)
+    tot = max(sum(vals), 1e-6)
+    for i, v in enumerate(vals):
+        ax.text(v + max(vals) * 0.015, i, f"{v:.2f} ms ({100.0 * v / tot:.1f}%)", va="center", fontsize=8.5)
+    ax.set_xlim(0, max(vals) * 1.32)
+    ax.grid(axis="x", alpha=0.3)
+    if standalone:
+        plt.tight_layout()
+        plt.show()
+
+
 def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     """Run test_benchmark + V0 suite, display tables, stage-share chart & sample panorama."""
     rc_tb, out_tb = sh(str(ctx.build_dir / "test_benchmark"), cwd=ctx.work_root)
@@ -449,7 +910,7 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     df_v0 = run_version_suite(ctx, 0)
     df_v0_std = _std_ok(df_v0)
 
-    print(f"=== V0 SEQUENTIAL SUMMARY (Host for {ctx.gpu_name}) ===")
+    print(f"=== V0 SEQUENTIAL SUMMARY (Host for {ctx.gpu_name}, --runs {ctx.runs}) ===")
     v0_overall = []
     for sz in SIZE_ORDER:
         sub = df_v0_std[df_v0_std["size"] == sz]
@@ -460,24 +921,17 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
             "V0 Min (ms)": round(sub["min_total_kernel_ms"].min(), 2),
             "V0 Max (ms)": round(sub["max_total_kernel_ms"].max(), 2),
             "Disk I/O Read+Write (ms)": round((sub["io_read_ms"] + sub["io_write_ms"]).mean(), 2),
+            "End-to-End 1+N (ms)": round(sub["end_to_end_ms"].mean(), 2),
             "FPS": round(1000.0 / sub["avg_total_kernel_ms"].mean(), 2),
         })
     display(pd.DataFrame(v0_overall))
 
-    stage_cols = [
-        ("avg_stage1_prep_ms", "Stage 1: Preprocessing"),
-        ("avg_stage2_fast_ms", "Stage 2: FAST-9"),
-        ("avg_stage3_brief_ms", "Stage 3: BRIEF-256"),
-        ("avg_stage4_matching_ms", "Stage 4: Matching"),
-        ("avg_stage5_homography_ms", "Stage 5: RANSAC DLT"),
-        ("avg_stage6_warping_ms", "Stage 6: Warp & Blend"),
-    ]
     v0_stage_rows = []
-    for col, name in stage_cols:
+    for col, _, name in STAGE_SPECS:
         row: dict[str, Any] = {"Stage": name}
         for sz in SIZE_ORDER:
             sub = df_v0_std[df_v0_std["size"] == sz]
-            val = sub[col].mean()
+            val = sub[f"avg_{col}"].mean()
             tot = sub["avg_total_kernel_ms"].mean()
             row[f"{sz} (ms)"] = round(val, 2)
             row[f"{sz} (%)"] = round(100.0 * val / tot, 1)
@@ -488,8 +942,8 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     x = np.arange(len(SIZE_ORDER))
     bottom = np.zeros(len(SIZE_ORDER))
     colors = ["#4C72B0", "#DD8452", "#55A868", "#C44E52", "#8172B3", "#937860"]
-    for (col, name), color in zip(stage_cols, colors):
-        vals = [df_v0_std[df_v0_std["size"] == sz][col].mean() for sz in SIZE_ORDER]
+    for (col, _, name), color in zip(STAGE_SPECS, colors):
+        vals = [df_v0_std[df_v0_std["size"] == sz][f"avg_{col}"].mean() for sz in SIZE_ORDER]
         tots = [df_v0_std[df_v0_std["size"] == sz]["avg_total_kernel_ms"].mean() for sz in SIZE_ORDER]
         pcts = [100.0 * v / t for v, t in zip(vals, tots)]
         axes[0].bar(x, pcts, bottom=bottom, label=name, color=color)
@@ -505,7 +959,7 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     im_v0 = cv2.cvtColor(cv2.imread(str(sample_v0["output_image"])), cv2.COLOR_BGR2RGB)
     axes[1].imshow(im_v0)
     axes[1].set_title(
-        f"V0 Output Sample (Medium site_01: {sample_v0['pano_w']}×{sample_v0['pano_h']}, "
+        f"V0 Output Sample (Medium site_01: {int(sample_v0['pano_w'])}×{int(sample_v0['pano_h'])}, "
         f"{sample_v0['avg_total_kernel_ms']:.1f} ms)"
     )
     axes[1].axis("off")
@@ -514,8 +968,34 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     return df_v0
 
 
+def show_v0_analysis_summary(ctx: ReportContext, df_v0: pd.DataFrame) -> None:
+    """Render dynamic Markdown summary of V0 dominating stages and Amdahl's Law potential."""
+    s0 = _std_ok(df_v0)
+    lines = [f"**Phân tích thực đo V0 Sequential CPU (Host của `{ctx.gpu_name}`):**"]
+    for sz in SIZE_ORDER:
+        sub = s0[s0["size"] == sz]
+        tot = sub["avg_total_kernel_ms"].mean()
+        s1 = sub["avg_stage1_prep_ms"].mean()
+        s4 = sub["avg_stage4_matching_ms"].mean()
+        s6 = sub["avg_stage6_warping_ms"].mean()
+        lines.append(
+            f"- **{SIZE_LABELS[sz]}:** Tổng in-memory = **`{tot:.2f} ms`** (min `{sub['min_total_kernel_ms'].min():.2f} ms`, "
+            f"MACE vs GT tb = `{sub['mace_gt'].mean():.2f} px`). Trong đó Stage 1 = `{s1:.1f} ms` (`{100*s1/tot:.1f}%`), "
+            f"Stage 4 = `{s4:.1f} ms` (`{100*s4/tot:.1f}%`), Stage 6 = `{s6:.1f} ms` (`{100*s6/tot:.1f}%`)."
+        )
+    s4k = s0[s0["size"] == "large"]
+    tot4k = s4k["avg_total_kernel_ms"].mean()
+    seq_host_4k = (s4k["avg_s3_pattern_ms"] + s4k["avg_s5_sampling_ms"] + s4k["avg_s6_canvas_ms"]).mean()
+    p_frac = 1.0 - (seq_host_4k / max(tot4k, 1e-6))
+    lines.append(
+        f"- **Định luật Amdahl ở 4K:** Các bước tuần tự bắt buộc trên host (`s3_pattern`, `s5_sampling`, `s6_canvas`) chỉ chiếm "
+        f"`{seq_host_4k:.3f} ms` (`{100*(1-p_frac):.3f}%`), phần song song hóa được đạt **$P = {p_frac:.5f}$** → động lực đưa toàn bộ 6 stage lên CUDA ở **V1**."
+    )
+    display(Markdown("\n".join(lines)))
+
+
 def run_and_report_v1(ctx: ReportContext, df_v0: pd.DataFrame) -> pd.DataFrame:
-    """Run test_cuda_foundation + V1 suite, display verification, performance & 4K bottleneck chart."""
+    """Run test_cuda_foundation + V1 suite, display verification, 6-stage/PCIe tables & bottleneck."""
     rc_cf, out_cf = sh(str(ctx.build_dir / "test_cuda_foundation"), cwd=ctx.work_root)
     print(out_cf)
     assert rc_cf == 0, "test_cuda_foundation failed!"
@@ -524,123 +1004,112 @@ def run_and_report_v1(ctx: ReportContext, df_v0: pd.DataFrame) -> pd.DataFrame:
     df_v0_std = _std_ok(df_v0)
     df_v1_std = _std_ok(df_v1)
 
-    verif_rows = []
-    for _, r1 in df_v1.iterrows():
-        m0 = df_v0[(df_v0["pair_id"] == r1["pair_id"]) & (df_v0["size"] == r1["size"])].iloc[0]
-        if r1["success"] and m0["success"]:
-            mace_10 = compute_mace(r1["homography"], m0["homography"], r1["width"], r1["height"])
-            im_m = compare_panoramas(m0["output_image"], r1["output_image"])
-            verif_rows.append({
-                "Size": r1["size"], "Category": r1["category"], "Pair": r1["pair_id"],
-                "Kps(V0|V1)": f"{m0['keypoints_left']}/{m0['keypoints_right']} | {r1['keypoints_left']}/{r1['keypoints_right']}",
-                "Inliers(V0|V1)": f"{m0['inliers']} | {r1['inliers']}",
-                "MACE(V1,GT)": round(r1["mace_gt"], 3),
-                "MACE(V1,V0)": round(mace_10, 3),
-                "PSNR(dB)": round(im_m["psnr"], 2),
-                "SSIM": round(im_m["ssim"], 4),
-                "Status": "PASS",
-            })
-        else:
-            verif_rows.append({
-                "Size": r1["size"], "Category": r1["category"], "Pair": r1["pair_id"],
-                "Kps(V0|V1)": "—", "Inliers(V0|V1)": "—",
-                "MACE(V1,GT)": None, "MACE(V1,V0)": None, "PSNR(dB)": None, "SSIM": None,
-                "Status": f"FAIL ({r1['error'][:40]})",
-            })
-    print(f"=== V1 VERIFICATION vs V0 & GT ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(verif_rows))
+    corr_df, grp_df = _build_verification_tables(df_v0, df_v1, "V0", "V1")
+    print(f"=== V1 VERIFICATION vs V0 & GROUND TRUTH ({ctx.gpu_name}) ===")
+    display(corr_df)
+    if len(grp_df) > 0:
+        display(Markdown("**Trung bình kiểm chứng theo nhóm (`standard` vs `challenging`):**"))
+        display(grp_df)
 
-    v1_summary = []
-    for sz in SIZE_ORDER:
-        s0 = df_v0_std[df_v0_std["size"] == sz]
-        s1 = df_v1_std[df_v1_std["size"] == sz]
-        t0, t1_wall = s0["avg_total_kernel_ms"].mean(), s1["avg_total_kernel_ms"].mean()
-        t1_comp = s1["avg_pure_compute_ms"].mean()
-        v1_summary.append({
-            "Độ phân giải": SIZE_LABELS[sz],
-            "V0 CPU (ms)": round(t0, 2),
-            "V1 Pure Compute (ms)": round(t1_comp, 2),
-            "V1 PCIe Xfer (ms)": round(s1["avg_host_device_transfer_ms"].mean(), 2),
-            "V1 Host Glue (ms)": round(s1["avg_host_overhead_ms"].mean(), 2),
-            "V1 Wall Total (ms)": round(t1_wall, 2),
-            "Speedup Compute": f"{t0 / t1_comp:.2f}×",
-            "Speedup Wall": f"{t0 / t1_wall:.2f}×",
-        })
-    print(f"=== V1 vs V0 PERFORMANCE ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(v1_summary))
+    overall_std = _build_overall_table(ctx, {0: df_v0, 1: df_v1}, target_v=1, prev_v=0, standard_only=True)
+    overall_all = _build_overall_table(ctx, {0: df_v0, 1: df_v1}, target_v=1, prev_v=0, standard_only=False)
+    io_df = _build_io_e2e_table(df_v0, df_v1, "V0", "V1")
+    print(f"=== V1 vs V0 PERFORMANCE — 5 STANDARD PAIRS ({ctx.gpu_name}) ===")
+    display(overall_std)
+    print("=== V1 vs V0 PERFORMANCE — ALL SUCCESSFUL PAIRS ===")
+    display(overall_all)
+    print(f"=== DISK I/O & END-TO-END (1 Warm-up + {ctx.runs} Runs) ===")
+    display(io_df)
 
+    stages_df = _build_stage_comparison_table(df_v0, df_v1, "V0", "V1")
+    xfer_df = _build_transfer_table(df_v0, df_v1, "V0", "V1")
+    print(f"=== V1 vs V0 — 6-STAGE COMPUTE BREAKDOWN ({ctx.gpu_name}) ===")
+    display(stages_df)
+    print(f"=== V1 PCIe TRANSFER & HOST GLUE BREAKDOWN ({ctx.gpu_name}) ===")
+    display(xfer_df)
+
+    fig, axes = plt.subplots(1, 2, figsize=(15, 4.5))
+    s0_4k = df_v0_std[df_v0_std["size"] == "large"]
     s1_4k = df_v1_std[df_v1_std["size"] == "large"]
-    parts_4k = {
-        "Host Glue Overhead": s1_4k["avg_host_overhead_ms"].mean(),
-        "PCIe Transfer (H2D+D2H)": s1_4k["avg_host_device_transfer_ms"].mean(),
-        "Stage 6 (Compute)": s1_4k["avg_stage6_warping_ms"].mean(),
-        "Stage 1..5 (Compute)": (
-            s1_4k["avg_stage1_prep_ms"] + s1_4k["avg_stage2_fast_ms"] +
-            s1_4k["avg_stage3_brief_ms"] + s1_4k["avg_stage4_matching_ms"] +
-            s1_4k["avg_stage5_homography_ms"]
-        ).mean(),
-    }
-    fig, ax = plt.subplots(figsize=(9, 4))
-    vals = list(parts_4k.values())[::-1]
-    ax.barh(list(parts_4k.keys())[::-1], vals, color=["#4C72B0", "#55A868", "#DD8452", "#C44E52"])
-    ax.set_xlabel("Thời gian trung bình ở 4K (ms)")
-    ax.set_title(f"V1 Bottleneck Breakdown @ 4K ({ctx.gpu_name})")
-    for i, v in enumerate(vals):
-        ax.text(v + 1.0, i, f"{v:.2f} ms ({100 * v / sum(vals):.1f}%)", va="center", fontsize=9)
-    ax.set_xlim(0, max(vals) * 1.28)
-    ax.grid(axis="x", alpha=0.3)
+    st_labels = [s[2].split(": ")[1] for s in STAGE_SPECS]
+    spds_4k = [s0_4k[f"avg_{s[0]}"].mean() / max(s1_4k[f"avg_{s[0]}"].mean(), 1e-6) for s in STAGE_SPECS]
+    axes[0].bar(np.arange(len(st_labels)), spds_4k, color="#4C72B0")
+    axes[0].set_xticks(np.arange(len(st_labels)))
+    axes[0].set_xticklabels(st_labels, rotation=20, ha="right", fontsize=8.5)
+    axes[0].set_ylabel("Pure Compute Speedup V0 / V1 (×)")
+    axes[0].set_title(f"V1 Pure Compute Speedup by Stage @ 4K ({ctx.gpu_name})")
+    for i, sp in enumerate(spds_4k):
+        axes[0].text(i, sp * 1.02, f"{sp:.1f}×", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    axes[0].grid(axis="y", alpha=0.3)
+
+    _plot_4k_bottleneck_bar(df_v1_std, f"V1 Bottleneck Breakdown @ 4K ({ctx.gpu_name})", ax=axes[1])
     plt.tight_layout()
     plt.show()
     return df_v1
 
 
+def show_v1_analysis_summary(ctx: ReportContext, df_v0: pd.DataFrame, df_v1: pd.DataFrame) -> None:
+    """Render dynamic Markdown summary of V1 results, PCIe/Glue bottleneck & APOD to V2."""
+    s0, s1 = _std_ok(df_v0), _std_ok(df_v1)
+    lines = [f"**Tóm tắt thực đo V1 Basic CUDA trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`):**"]
+    for sz in SIZE_ORDER:
+        sub0 = s0[s0["size"] == sz]
+        sub1 = s1[s1["size"] == sz]
+        t0 = sub0["avg_total_kernel_ms"].mean()
+        t1_wall = sub1["avg_total_kernel_ms"].mean()
+        t1_comp = sub1["avg_pure_compute_ms"].mean()
+        t1_xfer = sub1["avg_host_device_transfer_ms"].mean()
+        t1_glue = sub1["avg_host_overhead_ms"].mean()
+        lines.append(
+            f"- **{SIZE_LABELS[sz]}:** Pure Compute = **`{t1_comp:.2f} ms`** (**`{t0/t1_comp:.2f}×`** vs V0), "
+            f"nhưng PCIe Xfer = `{t1_xfer:.2f} ms` (`{100*t1_xfer/t1_wall:.1f}%`) và Host Glue = `{t1_glue:.2f} ms` (`{100*t1_glue/t1_wall:.1f}%`) "
+            f"kéo Wall Total lên **`{t1_wall:.2f} ms`** (Speedup Wall = **`{t0/t1_wall:.2f}×`**)."
+        )
+    lines.append(
+        f"- **Kiểm chứng đúng đắn (`standard`):** `{len(s1)}/15` cặp PASS với `MACE(V1, GT)` tb = **`{s1['mace_gt'].mean():.2f} px`** "
+        f"(cùng `large/challenging/site_06_pair_01` từ chối an toàn ma trận suy biến)."
+    )
+    display(Markdown("\n".join(lines)))
+
+
 def run_and_report_v2(ctx: ReportContext, df_v0: pd.DataFrame, df_v1: pd.DataFrame) -> pd.DataFrame:
-    """Run test_v2_pipeline + V2 suite, display parity vs V1, performance table & nsys."""
+    """Run test_v2_pipeline + V2 suite, verify bit-exact vs V1 and MACE vs V0/GT, tables & nsys."""
     rc_t2, out_t2 = sh(str(ctx.build_dir / "test_v2_pipeline"), cwd=ctx.work_root)
     print(out_t2)
     assert rc_t2 == 0, "test_v2_pipeline failed!"
 
     df_v2 = run_version_suite(ctx, 2)
-    df_v0_std = _std_ok(df_v0)
-    df_v1_std = _std_ok(df_v1)
-    df_v2_std = _std_ok(df_v2)
 
-    parity_rows = []
-    for _, r2 in df_v2_std.iterrows():
-        r1 = df_v1_std[(df_v1_std["pair_id"] == r2["pair_id"]) & (df_v1_std["size"] == r2["size"])].iloc[0]
-        max_h_diff = max(abs(a - b) for a, b in zip(r2["homography"], r1["homography"]))
-        im_m = compare_panoramas(r1["output_image"], r2["output_image"])
-        parity_rows.append({
-            "Size": r2["size"], "Pair": r2["pair_id"],
-            "MACE(V2,GT)": round(r2["mace_gt"], 3),
-            "max_H_diff(V2,V1)": f"{max_h_diff:.2e}",
-            "max_px_diff": int(im_m["max_px_diff"]),
-            "PSNR": round(im_m["psnr"], 2),
-        })
-    print(f"=== V2 BIT-EXACT PARITY vs V1 ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(parity_rows))
+    # 1. Bit-exact parity vs V1
+    corr_21, grp_21 = _build_verification_tables(df_v1, df_v2, "V1", "V2")
+    std_21 = corr_21[(corr_21["Category"] == "standard") & (corr_21["Status"] == "PASS")]
+    max_px_21 = int(std_21["max_px_diff"].max())
+    print(f"=== V2 BIT-EXACT PARITY vs V1 ({ctx.gpu_name}): max_px_diff={max_px_21} px, min_PSNR={std_21['PSNR(dB)'].min():.2f} dB ===")
+    assert max_px_21 == 0, f"Expected bit-exact parity V2 vs V1, got max_px_diff={max_px_21}"
+    display(corr_21[["Size", "Category", "Pair", "MACE(V1,GT)", "MACE(V2,GT)", "MACE(V2,V1)", "max_H_diff", "max_px_diff", "PSNR(dB)", "SSIM", "Status"]])
 
-    v2_summary = []
-    for sz in SIZE_ORDER:
-        s0 = df_v0_std[df_v0_std["size"] == sz]
-        s1 = df_v1_std[df_v1_std["size"] == sz]
-        s2 = df_v2_std[df_v2_std["size"] == sz]
-        t0, t1, t2 = s0["avg_total_kernel_ms"].mean(), s1["avg_total_kernel_ms"].mean(), s2["avg_total_kernel_ms"].mean()
-        v2_summary.append({
-            "Độ phân giải": SIZE_LABELS[sz],
-            "V0 (ms)": round(t0, 2),
-            "V1 Wall (ms)": round(t1, 2),
-            "V2 Wall (ms)": round(t2, 2),
-            "V2 Min (ms)": round(s2["min_total_kernel_ms"].min(), 2),
-            "V1 Xfer (ms)": round(s1["avg_host_device_transfer_ms"].mean(), 2),
-            "V2 Xfer (ms)": round(s2["avg_host_device_transfer_ms"].mean(), 2),
-            "V1 Glue (ms)": round(s1["avg_host_overhead_ms"].mean(), 2),
-            "V2 Glue (ms)": round(s2["avg_host_overhead_ms"].mean(), 2),
-            "Speedup V2/V1": f"{t1 / t2:.2f}×",
-            "Speedup V2/V0": f"{t0 / t2:.2f}×",
-        })
-    print(f"=== V2 vs V1 vs V0 PERFORMANCE ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(v2_summary))
+    # 2. Verification vs V0 & GT (Final.pdf 5.2.6.d)
+    corr_20, grp_20 = _build_verification_tables(df_v0, df_v2, "V0", "V2")
+    print(f"=== V2 VERIFICATION vs V0 & GROUND TRUTH ({ctx.gpu_name}) ===")
+    if len(grp_20) > 0:
+        display(grp_20)
+
+    overall_std = _build_overall_table(ctx, {0: df_v0, 1: df_v1, 2: df_v2}, target_v=2, prev_v=1, standard_only=True)
+    overall_all = _build_overall_table(ctx, {0: df_v0, 1: df_v1, 2: df_v2}, target_v=2, prev_v=1, standard_only=False)
+    io_df = _build_io_e2e_table(df_v1, df_v2, "V1", "V2")
+    print(f"=== V2 vs V1 vs V0 PERFORMANCE — 5 STANDARD PAIRS ({ctx.gpu_name}) ===")
+    display(overall_std)
+    print("=== V2 vs V1 vs V0 PERFORMANCE — ALL SUCCESSFUL PAIRS ===")
+    display(overall_all)
+    print(f"=== DISK I/O & END-TO-END (1 Warm-up + {ctx.runs} Runs) ===")
+    display(io_df)
+
+    stages_df = _build_stage_comparison_table(df_v1, df_v2, "V1", "V2")
+    xfer_df = _build_transfer_table(df_v1, df_v2, "V1", "V2")
+    print(f"=== V2 vs V1 — 6-STAGE BREAKDOWN ({ctx.gpu_name}) ===")
+    display(stages_df)
+    print(f"=== V2 vs V1 — PCIe TRANSFER & HOST GLUE REDUCTION ({ctx.gpu_name}) ===")
+    display(xfer_df)
 
     show_nsys_and_images(
         ctx, 2,
@@ -652,8 +1121,36 @@ def run_and_report_v2(ctx: ReportContext, df_v0: pd.DataFrame, df_v1: pd.DataFra
     return df_v2
 
 
+def show_v2_analysis_summary(
+    ctx: ReportContext,
+    df_v0: pd.DataFrame,
+    df_v1: pd.DataFrame,
+    df_v2: pd.DataFrame,
+) -> None:
+    """Render dynamic Markdown summary for V2 Section 6.1.e."""
+    s0, s1, s2 = _std_ok(df_v0), _std_ok(df_v1), _std_ok(df_v2)
+    lines = [f"**Tóm tắt thực đo V2 trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`):**"]
+    for sz in SIZE_ORDER:
+        sub0, sub1, sub2 = s0[s0["size"] == sz], s1[s1["size"] == sz], s2[s2["size"] == sz]
+        t0, t1, t2 = sub0["avg_total_kernel_ms"].mean(), sub1["avg_total_kernel_ms"].mean(), sub2["avg_total_kernel_ms"].mean()
+        x1, x2 = sub1["avg_host_device_transfer_ms"].mean(), sub2["avg_host_device_transfer_ms"].mean()
+        g1, g2 = sub1["avg_host_overhead_ms"].mean(), sub2["avg_host_overhead_ms"].mean()
+        s6_pct = 100.0 * sub2["avg_stage6_warping_ms"].mean() / t2
+        lines.append(
+            f"- **{SIZE_LABELS[sz]}:** V2 đạt **`{t2:.2f} ms`** (tăng tốc **`{t1/t2:.2f}×`** vs V1 `{t1:.2f} ms`, **`{t0/t2:.2f}×`** vs V0 `{t0:.2f} ms`), "
+            f"PCIe giảm `{x1:.2f} → {x2:.2f} ms` (`{x1/max(x2,1e-6):.2f}×`), Host Glue giảm `{g1:.2f} → {g2:.2f} ms` (`{g1/max(g2,1e-6):.2f}×`); "
+            f"**Stage 6 chiếm `{s6_pct:.1f}%`** Wall Time."
+        )
+    lines.append(
+        "- **Đúng với kỳ vọng & giải thích chi tiết:** Toàn bộ 15/15 cặp `standard` đạt **bit-exact 100%** với V1 (`max_px_diff = 0`, `PSNR = 99.99 dB`). "
+        "Ở 720p/1080p, tổng thời gian `Stage 1`/`Stage 2` khi chạy song song 2 stream đôi lúc nhỉnh hơn nhẹ do tranh chấp tài nguyên SM giữa `streamA` và `streamB`, "
+        "nhưng thời gian Wall Time tổng thể vẫn giảm ~4× nhờ triệt tiêu cấp phát VRAM và chồng lấp truyền/tính."
+    )
+    display(Markdown("\n".join(lines)))
+
+
 def show_v2_bottleneck_breakdown(ctx: ReportContext, df_v2: pd.DataFrame) -> None:
-    """Display V2 per-stage breakdown table proving Stage 6 dominates V2 runtime."""
+    """Display V2 per-stage breakdown table and 4K bottleneck chart proving Stage 6 dominates."""
     df_v2_std = _std_ok(df_v2)
     rows = []
     for sz in SIZE_ORDER:
@@ -673,6 +1170,7 @@ def show_v2_bottleneck_breakdown(ctx: ReportContext, df_v2: pd.DataFrame) -> Non
         })
     print(f"=== V2 STAGE BREAKDOWN — CHỨNG MINH STAGE 6 LÀ BOTTLENECK CHÍNH ({ctx.gpu_name}) ===")
     display(pd.DataFrame(rows))
+    _plot_4k_bottleneck_bar(df_v2_std, f"V2 Bottleneck Breakdown @ 4K ({ctx.gpu_name})")
 
 
 def run_and_report_v3(
@@ -681,7 +1179,7 @@ def run_and_report_v3(
     df_v1: pd.DataFrame,
     df_v2: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Run test_v3_pipeline (+ optional per-stage tests), V3 suite, verification, tables & nsys."""
+    """Run test_v3_pipeline (+ optional stage tests), V3 suite, verification, tables & nsys."""
     rc_t3, out_t3 = sh(str(ctx.build_dir / "test_v3_pipeline"), cwd=ctx.work_root)
     print(out_t3)
     assert rc_t3 == 0, "test_v3_pipeline failed!"
@@ -694,89 +1192,88 @@ def run_and_report_v3(
             assert rc_s == 0, f"{tname} failed!"
 
     df_v3 = run_version_suite(ctx, 3)
-    df_v0_std = _std_ok(df_v0)
-    df_v2_std = _std_ok(df_v2)
     df_v3_std = _std_ok(df_v3)
 
-    verif_rows = []
-    for _, r3 in df_v3.iterrows():
-        r2 = df_v2[(df_v2["pair_id"] == r3["pair_id"]) & (df_v2["size"] == r3["size"])].iloc[0]
-        r0 = df_v0[(df_v0["pair_id"] == r3["pair_id"]) & (df_v0["size"] == r3["size"])].iloc[0]
-        if r3["success"] and r2["success"]:
-            mace_32 = compute_mace(r3["homography"], r2["homography"], r3["width"], r3["height"])
-            im_m = compare_panoramas(r2["output_image"], r3["output_image"])
-            verif_rows.append({
-                "Size": r3["size"], "Category": r3["category"], "Pair": r3["pair_id"],
-                "Kps(V2|V3)": f"{r2['keypoints_left']}/{r2['keypoints_right']} | {r3['keypoints_left']}/{r3['keypoints_right']}",
-                "Inliers(V2|V3)": f"{r2['inliers']} | {r3['inliers']}",
-                "MACE(V0,GT)": round(r0["mace_gt"], 3),
-                "MACE(V2,GT)": round(r2["mace_gt"], 3),
-                "MACE(V3,GT)": round(r3["mace_gt"], 3),
-                "MACE(V3,V2)": round(mace_32, 3),
-                "PSNR(V3,V2)": round(im_m["psnr"], 2),
-                "Status": "PASS",
-            })
-        else:
-            verif_rows.append({
-                "Size": r3["size"], "Category": r3["category"], "Pair": r3["pair_id"],
-                "Kps(V2|V3)": "—", "Inliers(V2|V3)": "—",
-                "MACE(V0,GT)": round(r0["mace_gt"], 3) if r0["success"] else None,
-                "MACE(V2,GT)": None, "MACE(V3,GT)": None, "MACE(V3,V2)": None, "PSNR(V3,V2)": None,
-                "Status": f"FAIL ({r3['error'][:40]})",
-            })
+    corr_32, grp_32 = _build_verification_tables(df_v2, df_v3, "V2", "V3")
+    corr_30, grp_30 = _build_verification_tables(df_v0, df_v3, "V0", "V3")
+    merged_verif = corr_32.copy()
+    merged_verif.insert(5, "MACE(V0,GT)", corr_30["MACE(V0,GT)"])
+    merged_verif.insert(8, "MACE(V3,V0)", corr_30["MACE(V3,V0)"])
     print(f"=== V3 VERIFICATION vs V0, V2 & GROUND TRUTH ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(verif_rows))
+    display(merged_verif)
+    if len(grp_32) > 0:
+        display(Markdown("**Trung bình kiểm chứng theo nhóm (`standard` vs `challenging` — V3 vs V2):**"))
+        display(grp_32)
+    if len(grp_30) > 0:
+        display(Markdown("**Trung bình kiểm chứng theo nhóm (`standard` vs `challenging` — V3 vs V0):**"))
+        display(grp_30)
 
-    stage_cmp = []
-    for sz in SIZE_ORDER:
-        s0 = df_v0_std[df_v0_std["size"] == sz]
-        s2 = df_v2_std[df_v2_std["size"] == sz]
-        s3 = df_v3_std[df_v3_std["size"] == sz]
+    overall_std = _build_overall_table(ctx, {0: df_v0, 2: df_v2, 3: df_v3}, target_v=3, prev_v=2, standard_only=True)
+    overall_all = _build_overall_table(ctx, {0: df_v0, 2: df_v2, 3: df_v3}, target_v=3, prev_v=2, standard_only=False)
+    io_df = _build_io_e2e_table(df_v2, df_v3, "V2", "V3")
+    print(f"=== V3 vs V2 vs V0 PERFORMANCE — 5 STANDARD PAIRS ({ctx.gpu_name}) ===")
+    display(overall_std)
+    print("=== V3 vs V2 vs V0 PERFORMANCE — ALL SUCCESSFUL PAIRS ===")
+    display(overall_all)
+    print(f"=== DISK I/O & END-TO-END (1 Warm-up + {ctx.runs} Runs) ===")
+    display(io_df)
 
-        def fmt_spd(col: str) -> str:
-            v2, v3 = s2[col].mean(), s3[col].mean()
-            return f"{v2:.2f} → {v3:.2f} ({v2 / max(v3, 1e-6):.2f}×)"
+    stages_df = _build_stage_comparison_table(df_v2, df_v3, "V2", "V3")
+    substeps_4k = _build_substeps_table(df_v2, df_v3, "V2", "V3", size="large")
+    print(f"=== V3 vs V2 — 6-STAGE COMPUTE SPEEDUP ({ctx.gpu_name}) ===")
+    display(stages_df)
+    print(f"=== V3 vs V2 — 20 SUB-STEPS BREAKDOWN @ 4K ({ctx.gpu_name}) ===")
+    display(substeps_4k)
 
-        t0, t2, t3 = s0["avg_total_kernel_ms"].mean(), s2["avg_total_kernel_ms"].mean(), s3["avg_total_kernel_ms"].mean()
-        stage_cmp.append({
-            "Độ phân giải": SIZE_LABELS[sz],
-            "S1 V2→V3 (ms)": fmt_spd("avg_stage1_prep_ms"),
-            "S3 V2→V3 (ms)": fmt_spd("avg_stage3_brief_ms"),
-            "S4 V2→V3 (ms)": fmt_spd("avg_stage4_matching_ms"),
-            "S6 V2→V3 (ms)": fmt_spd("avg_stage6_warping_ms"),
-            "V2 Wall (ms)": round(t2, 2),
-            "V3 Wall (ms)": round(t3, 2),
-            "V3 Min (ms)": round(s3["min_total_kernel_ms"].min(), 2),
-            "Speedup V3/V2": f"{t2 / t3:.2f}×",
-            "Speedup V3/V0": f"{t0 / t3:.2f}×",
-        })
-    print(f"=== V3 vs V2 PER-STAGE & TOTAL SPEEDUP ({ctx.gpu_name}) ===")
-    display(pd.DataFrame(stage_cmp))
+    _plot_4k_bottleneck_bar(df_v3_std, f"V3 Bottleneck Breakdown @ 4K ({ctx.gpu_name})")
 
     show_nsys_and_images(ctx, 3)
+    show_nsys_comparison_table(ctx)
     return df_v3
 
 
 def show_v3_analysis_summary(
     ctx: ReportContext,
     df_v0: pd.DataFrame,
+    df_v1: pd.DataFrame,
     df_v2: pd.DataFrame,
     df_v3: pd.DataFrame,
 ) -> None:
-    """Render dynamic Markdown summary of V3 results from the live execution."""
-    df_v0_std, df_v2_std, df_v3_std = _std_ok(df_v0), _std_ok(df_v2), _std_ok(df_v3)
+    """Render dynamic Markdown summary of V3 results, Amdahl analysis & remaining bottlenecks."""
+    s0, s2, s3 = _std_ok(df_v0), _std_ok(df_v2), _std_ok(df_v3)
     lines = [f"**Tóm tắt thực đo V3 trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`):**"]
     for sz in SIZE_ORDER:
-        t0 = df_v0_std[df_v0_std["size"] == sz]["avg_total_kernel_ms"].mean()
-        t2 = df_v2_std[df_v2_std["size"] == sz]["avg_total_kernel_ms"].mean()
-        t3 = df_v3_std[df_v3_std["size"] == sz]["avg_total_kernel_ms"].mean()
-        s6_2 = df_v2_std[df_v2_std["size"] == sz]["avg_stage6_warping_ms"].mean()
-        s6_3 = df_v3_std[df_v3_std["size"] == sz]["avg_stage6_warping_ms"].mean()
+        sub0, sub2, sub3 = s0[s0["size"] == sz], s2[s2["size"] == sz], s3[s3["size"] == sz]
+        t0 = sub0["avg_total_kernel_ms"].mean()
+        t2 = sub2["avg_total_kernel_ms"].mean()
+        t3 = sub3["avg_total_kernel_ms"].mean()
+        c2, c3 = sub2["avg_pure_compute_ms"].mean(), sub3["avg_pure_compute_ms"].mean()
+        s1_2, s1_3 = sub2["avg_stage1_prep_ms"].mean(), sub3["avg_stage1_prep_ms"].mean()
+        s4_2, s4_3 = sub2["avg_stage4_matching_ms"].mean(), sub3["avg_stage4_matching_ms"].mean()
+        s6_2, s6_3 = sub2["avg_stage6_warping_ms"].mean(), sub3["avg_stage6_warping_ms"].mean()
+        s2_3 = sub3["avg_stage2_fast_ms"].mean()
+        s5_3 = sub3["avg_stage5_homography_ms"].mean()
+        glue3 = sub3["avg_host_overhead_ms"].mean()
+        xfer3 = sub3["avg_host_device_transfer_ms"].mean()
         lines.append(
-            f"- **{SIZE_LABELS[sz]}:** V3 đạt **`{t3:.2f} ms`** (tăng tốc **`{t2 / t3:.2f}×`** so với V2 `{t2:.2f} ms` "
-            f"và **`{t0 / t3:.2f}×`** so với V0 `{t0:.2f} ms`); riêng Stage 6 giảm từ `{s6_2:.2f} ms → {s6_3:.2f} ms` "
-            f"(**`{s6_2 / s6_3:.2f}×`**)."
+            f"- **{SIZE_LABELS[sz]}:** V3 đạt **`{t3:.2f} ms`** (Wall **`{t2/t3:.2f}×`** vs V2 `{t2:.2f} ms`, **`{t0/t3:.2f}×`** vs V0 `{t0:.2f} ms`; "
+            f"Pure Compute **`{c2/c3:.2f}×`** `{c2:.2f} → {c3:.2f} ms`). "
+            f"Theo stage: S1 `{s1_2:.2f} → {s1_3:.2f} ms` (`{s1_2/s1_3:.2f}×`), "
+            f"S4 `{s4_2:.2f} → {s4_3:.2f} ms` (`{s4_2/s4_3:.2f}×`), "
+            f"S6 `{s6_2:.2f} → {s6_3:.2f} ms` (`{s6_2/s6_3:.2f}×`). "
+            f"Cơ cấu còn lại ở V3: S6 `{100*s6_3/t3:.1f}%`, S2 `{100*s2_3/t3:.1f}%`, S5 `{100*s5_3/t3:.1f}%`, "
+            f"PCIe `{100*xfer3/t3:.1f}%`, Host Glue `{100*glue3/t3:.1f}%`."
         )
+    lines.append(
+        f"- **Kiểm chứng độ chính xác (`standard`):** `{len(s3)}/15` cặp PASS; `MACE(V3, GT)` tb = **`{s3['mace_gt'].mean():.2f} px`** "
+        f"(so với V2 `{s2['mace_gt'].mean():.2f} px`, V0 `{s0['mace_gt'].mean():.2f} px`). Các module cô lập Stage 3, 4, 6 khớp **bit-exact 100%** với V2; "
+        "dao động nhẹ đầu cuối ở một số cặp bắt nguồn từ Stage 1 Option 1A (`±1/255` mức xám do Q8.8 + `rintf`) làm thay đổi 1–2 cặp match đưa vào RANSAC 4-điểm."
+    )
+    lines.append(
+        "- **So sánh kỳ vọng vs thực tế (Định luật Amdahl):** Từng stage tối ưu tăng tốc đúng kỳ vọng (Stage 1 `>2.2×`, Stage 4 `~1.4–1.7×`, Stage 6 `~1.6–2.2×` kèm giảm **31.6%** VRAM canvas `19 → 13 B/px`), "
+        "nhưng tốc độ tổng thể bị kìm bởi 3 thành phần không đổi giữa V2 và V3: (1) **Host Glue + PCIe** ở 4K (copy `ColorImage` 2D trên CPU), "
+        "(2) **Stage 2** (Bitonic Sort Top-K) và **Stage 5** (RANSAC FP64 trên kiến trúc Turing chỉ có `1/32` thông lượng FP64) ở 720p/1080p."
+    )
     display(Markdown("\n".join(lines)))
 
 
@@ -787,7 +1284,7 @@ def show_final_comparison_tables(
     df_v2: pd.DataFrame,
     df_v3: pd.DataFrame,
 ) -> None:
-    """Display the master V0–V3 comparison table and the best version (V3) breakdown."""
+    """Display Master V0-V3 comparison, unified timing decomposition, and V3 breakdown."""
     s0, s1, s2, s3 = _std_ok(df_v0), _std_ok(df_v1), _std_ok(df_v2), _std_ok(df_v3)
     master_rows = []
     for sz in SIZE_ORDER:
@@ -806,12 +1303,32 @@ def show_final_comparison_tables(
             "V3 Min (ms)": round(sub3["min_total_kernel_ms"].min(), 2),
             "V1/V0": f"{t0 / t1:.2f}×",
             "V2/V1": f"{t1 / t2:.2f}×",
+            "V2/V0": f"{t0 / t2:.2f}×",
             "V3/V2": f"{t2 / t3:.2f}×",
             "Best V3/V0": f"{t0 / t3:.2f}×",
             "Best FPS": round(1000.0 / t3, 1),
         })
     print(f"=== MASTER COMPARISON TABLE (5 Standard Pairs, --runs {ctx.runs}, GPU: {ctx.gpu_name}) ===")
     display(pd.DataFrame(master_rows))
+
+    # Unified decomposition required by Final.pdf §4.2
+    decomp_rows = []
+    for sz in SIZE_ORDER:
+        for ver, df_v in [(0, s0), (1, s1), (2, s2), (3, s3)]:
+            sub = df_v[df_v["size"] == sz]
+            io_rw = (sub["io_read_ms"] + sub["io_write_ms"]).mean()
+            decomp_rows.append({
+                "Độ phân giải": SIZE_LABELS[sz],
+                "Version": VERSION_LABELS[ver],
+                "Pure Compute (ms)": round(sub["avg_pure_compute_ms"].mean(), 2),
+                "PCIe Transfer (ms)": round(sub["avg_host_device_transfer_ms"].mean(), 2),
+                "Host Glue (ms)": round(sub["avg_host_overhead_ms"].mean(), 2),
+                "Wall Total Excl. I/O (ms)": round(sub["avg_total_kernel_ms"].mean(), 2),
+                "Disk Read+Write (ms)": round(io_rw, 2),
+                "End-to-End 1+N (ms)": round(sub["end_to_end_ms"].mean(), 2),
+            })
+    print(f"=== UNIFIED TIMING DECOMPOSITION ACROSS V0–V3 (Final.pdf §4.2, {ctx.gpu_name}) ===")
+    display(pd.DataFrame(decomp_rows))
 
     v3_comp_specs = [
         ("avg_stage1_prep_ms", "Stage 1: Preprocessing"),
@@ -835,6 +1352,35 @@ def show_final_comparison_tables(
         v3_bd_rows.append(row)
     print(f"=== BEST VERSION (V3) PER-STAGE TIME BREAKDOWN ({ctx.gpu_name}) ===")
     display(pd.DataFrame(v3_bd_rows))
+
+
+def show_final_comparison_summary(
+    ctx: ReportContext,
+    df_v0: pd.DataFrame,
+    df_v1: pd.DataFrame,
+    df_v2: pd.DataFrame,
+    df_v3: pd.DataFrame,
+    for_conclusion: bool = False,
+) -> None:
+    """Render dynamic Markdown summarizing exact V0->V1->V2->V3 progression across resolutions."""
+    s0, s1, s2, s3 = _std_ok(df_v0), _std_ok(df_v1), _std_ok(df_v2), _std_ok(df_v3)
+    header = (
+        f"**Tổng kết Speedup thực đo trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`, `--runs {ctx.runs}`):**"
+        if not for_conclusion
+        else f"**Kết luận định lượng trên `{ctx.gpu_name}` (`sm_{ctx.cuda_arch}`):**"
+    )
+    lines = [header]
+    for sz in SIZE_ORDER:
+        t0 = s0[s0["size"] == sz]["avg_total_kernel_ms"].mean()
+        t1 = s1[s1["size"] == sz]["avg_total_kernel_ms"].mean()
+        t2 = s2[s2["size"] == sz]["avg_total_kernel_ms"].mean()
+        t3 = s3[s3["size"] == sz]["avg_total_kernel_ms"].mean()
+        lines.append(
+            f"- **{SIZE_LABELS[sz]}:** `{t0:.2f} ms` (V0) → `{t1:.2f} ms` (V1, `{t0/t1:.2f}×`) → "
+            f"`{t2:.2f} ms` (V2, `{t1/t2:.2f}×` vs V1) → **`{t3:.2f} ms` (V3, `{t2/t3:.2f}×` vs V2, "
+            f"tổng tăng tốc `{t0/t3:.2f}×` so với V0, đạt `{1000.0/t3:.1f} FPS`)**."
+        )
+    display(Markdown("\n".join(lines)))
 
 
 def plot_final_comparison_charts(
@@ -928,7 +1474,7 @@ def show_standard_gallery(ctx: ReportContext, df_v0: pd.DataFrame, df_v3: pd.Dat
             (cv2.imread(str(p["left_path"])), f"{p['site_id']} Left (A)"),
             (cv2.imread(str(p["right_path"])), f"{p['site_id']} Right (B)"),
             (cv2.imread(str(r0["output_image"])) if r0["success"] else None, f"V0 ({r0['avg_total_kernel_ms']:.1f} ms, MACE={r0['mace_gt']:.2f})"),
-            (cv2.imread(str(r3["output_image"])) if r3["success"] else None, f"V3 ({r3['avg_total_kernel_ms']:.2f} ms, MACE={r3['mace_gt']:.2f})"),
+            (cv2.imread(str(r3["output_image"])) if r3["success"] else None, f"V3 ({r3['avg_total_kernel_ms']:.1f} ms, MACE={r3['mace_gt']:.2f})"),
             (cv2.imread(str(p["gt_image_path"])), "Ground Truth (GT)"),
         ]
         for col_idx, (im, title) in enumerate(imgs):
@@ -939,6 +1485,39 @@ def show_standard_gallery(ctx: ReportContext, df_v0: pd.DataFrame, df_v3: pd.Dat
                 ax.text(0.5, 0.5, "N/A", ha="center", va="center")
             ax.set_title(title, fontsize=9)
             ax.axis("off")
+    plt.tight_layout()
+    plt.show()
+
+
+def show_v3_4k_gallery(ctx: ReportContext, df_v3: pd.DataFrame) -> None:
+    """Display all 5 standard 4K panoramas produced by V3 side-by-side with Ground Truth."""
+    std_large = _std_ok(df_v3)
+    std_large = std_large[std_large["size"] == "large"].sort_values("pair_id")
+    if len(std_large) == 0:
+        return
+    fig, axes = plt.subplots(len(std_large), 2, figsize=(14, 3.1 * len(std_large)))
+    if len(std_large) == 1:
+        axes = np.expand_dims(axes, axis=0)
+    for r_i, (_, rc) in enumerate(std_large.iterrows()):
+        p_meta = next(p for p in ctx.all_pairs if p["size"] == "large" and p["pair_id"] == rc["pair_id"])
+        im_c = cv2.imread(str(rc["output_image"]))
+        im_gt = cv2.imread(str(p_meta["gt_image_path"]))
+        if im_c is not None:
+            axes[r_i, 0].imshow(cv2.cvtColor(im_c, cv2.COLOR_BGR2RGB))
+        else:
+            axes[r_i, 0].text(0.5, 0.5, "N/A", ha="center", va="center")
+        axes[r_i, 0].set_title(
+            f"4K {rc['pair_id']} — V3 ({int(rc['pano_w'])}×{int(rc['pano_h'])}, "
+            f"{rc['avg_total_kernel_ms']:.1f} ms, MACE={rc['mace_gt']:.2f} px)",
+            fontsize=9,
+        )
+        axes[r_i, 0].axis("off")
+        if im_gt is not None:
+            axes[r_i, 1].imshow(cv2.cvtColor(im_gt, cv2.COLOR_BGR2RGB))
+        else:
+            axes[r_i, 1].text(0.5, 0.5, "N/A", ha="center", va="center")
+        axes[r_i, 1].set_title(f"4K {rc['pair_id']} — Ground Truth", fontsize=9)
+        axes[r_i, 1].axis("off")
     plt.tight_layout()
     plt.show()
 
@@ -984,7 +1563,7 @@ def show_challenging_gallery(ctx: ReportContext, df_v0: pd.DataFrame, df_v3: pd.
 def show_provided_gallery(ctx: ReportContext, provided_pairs: list[tuple[str, str, str]]) -> None:
     """Run V3 on optional external/provided image pairs and display panoramas."""
     if not provided_pairs:
-        print("[TODO] PROVIDED_PAIRS đang trống — chưa có cặp ảnh ngoài bộ datasets/ được cấu hình.")
+        print("[INFO] PROVIDED_PAIRS đang trống — chỉ sử dụng bộ ảnh tự thu thập tại datasets/.")
         return
 
     prov_dir = ctx.out_root / "provided"
@@ -1003,3 +1582,89 @@ def show_provided_gallery(ctx: ReportContext, provided_pairs: list[tuple[str, st
             axes[idx, c_i].axis("off")
     plt.tight_layout()
     plt.show()
+
+
+def export_final_report_bundle(
+    ctx: ReportContext,
+    df_v0: pd.DataFrame,
+    df_v1: pd.DataFrame,
+    df_v2: pd.DataFrame,
+    df_v3: pd.DataFrame,
+) -> Path:
+    """Export master CSV summaries and package final report artifacts into a .tar.gz bundle."""
+    s0, s1, s2, s3 = _std_ok(df_v0), _std_ok(df_v1), _std_ok(df_v2), _std_ok(df_v3)
+    master_rows = []
+    decomp_rows = []
+    for sz in SIZE_ORDER:
+        t0 = s0[s0["size"] == sz]["avg_total_kernel_ms"].mean()
+        t1 = s1[s1["size"] == sz]["avg_total_kernel_ms"].mean()
+        t2 = s2[s2["size"] == sz]["avg_total_kernel_ms"].mean()
+        sub3 = s3[s3["size"] == sz]
+        t3 = sub3["avg_total_kernel_ms"].mean()
+        master_rows.append({
+            "GPU": ctx.gpu_name,
+            "Resolution": SIZE_LABELS[sz],
+            "V0_ms": round(t0, 2),
+            "V1_ms": round(t1, 2),
+            "V2_ms": round(t2, 2),
+            "V3_ms": round(t3, 2),
+            "V3_min_ms": round(sub3["min_total_kernel_ms"].min(), 2),
+            "V1_vs_V0": round(t0 / t1, 2),
+            "V2_vs_V1": round(t1 / t2, 2),
+            "V3_vs_V2": round(t2 / t3, 2),
+            "V3_vs_V0": round(t0 / t3, 2),
+            "V3_FPS": round(1000.0 / t3, 2),
+        })
+        for ver, df_v in [(0, s0), (1, s1), (2, s2), (3, s3)]:
+            sub = df_v[df_v["size"] == sz]
+            decomp_rows.append({
+                "Resolution": SIZE_LABELS[sz],
+                "Version": f"V{ver}",
+                "PureCompute_ms": round(sub["avg_pure_compute_ms"].mean(), 2),
+                "PCIe_ms": round(sub["avg_host_device_transfer_ms"].mean(), 2),
+                "HostGlue_ms": round(sub["avg_host_overhead_ms"].mean(), 2),
+                "WallExclIO_ms": round(sub["avg_total_kernel_ms"].mean(), 2),
+                "DiskIO_ms": round((sub["io_read_ms"] + sub["io_write_ms"]).mean(), 2),
+                "E2E_ms": round(sub["end_to_end_ms"].mean(), 2),
+            })
+
+    v3_bd_rows = []
+    for col, _, label in STAGE_SPECS:
+        row: dict[str, Any] = {"Stage": label}
+        for sz in SIZE_ORDER:
+            sub = s3[s3["size"] == sz]
+            val = sub[f"avg_{col}"].mean()
+            tot = sub["avg_total_kernel_ms"].mean()
+            row[f"{sz}_ms"] = round(val, 2)
+            row[f"{sz}_pct"] = round(100.0 * val / tot, 1)
+        v3_bd_rows.append(row)
+
+    pd.DataFrame(master_rows).to_csv(ctx.out_root / "master_comparison.csv", index=False)
+    pd.DataFrame(decomp_rows).to_csv(ctx.out_root / "v0_v3_decomposition.csv", index=False)
+    pd.DataFrame(v3_bd_rows).to_csv(ctx.out_root / "v3_breakdown.csv", index=False)
+    for ver, df_v in [(0, df_v0), (1, df_v1), (2, df_v2), (3, df_v3)]:
+        drop_cols = [c for c in ("H_gt", "homography", "output_image", "output_json") if c in df_v.columns]
+        df_v.drop(columns=drop_cols).to_csv(ctx.out_root / f"v{ver}_raw_metrics.csv", index=False)
+
+    bundle_path = ctx.out_root / "group03_final_t4_bundle.tar.gz"
+    with tarfile.open(bundle_path, "w:gz") as tar:
+        for csv_f in sorted(ctx.out_root.glob("*.csv")):
+            tar.add(csv_f, arcname=csv_f.name)
+        prof_dir = ctx.raw_dir / "profiling"
+        if prof_dir.exists():
+            for pattern in ("*.nsys-rep", "*_stats.txt"):
+                for f in sorted(prof_dir.glob(pattern)):
+                    tar.add(f, arcname=f"profiling/{f.name}")
+
+    try:
+        bundle_disp = bundle_path.relative_to(ctx.work_root)
+    except ValueError:
+        bundle_disp = bundle_path
+    print(f"[EXPORT] Bundle ready: {bundle_disp} ({bundle_path.stat().st_size / (1024 * 1024):.2f} MB)")
+    if Path("/content").exists() and os.environ.get("FINAL_REPORT_REUSE_CACHE", "0") != "1":
+        try:
+            from google.colab import files
+            files.download(str(bundle_path))
+        except Exception:
+            pass
+    return bundle_path
