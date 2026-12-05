@@ -1,0 +1,50 @@
+[
+  {
+    "name": "test_cuda_foundation",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 0.526
+  },
+  {
+    "name": "test_benchmark",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 2.977
+  },
+  {
+    "name": "test_v1_stage1",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 111.52
+  },
+  {
+    "name": "test_v1_stage2",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 35.831
+  },
+  {
+    "name": "test_v1_stage3",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 23.273
+  },
+  {
+    "name": "test_v1_stage4",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 74.2
+  },
+  {
+    "name": "test_v1_stage5",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 30.883
+  },
+  {
+    "name": "test_v1_stage6",
+    "returncode": 0,
+    "passed": true,
+    "elapsed_s": 117.486
+  }
+]

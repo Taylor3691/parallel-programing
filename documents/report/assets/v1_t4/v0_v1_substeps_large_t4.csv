@@ -1,0 +1,21 @@
+﻿key,stage,substep,v0_avg_ms,v0_min_ms,v0_max_ms,v1_avg_ms,v1_min_ms,v1_max_ms,speedup
+s1_grayscale_ms,Stage 1,Grayscale BT.601,248.3153,213.982,338.9341,1.6076,1.4868,1.8009,154.46
+s1_blur_ms,Stage 1,Gaussian Blur 5×5,1654.3203,1488.8593,2098.7737,2.0181,1.8767,2.2415,819.73
+s2_candidate_filter_ms,Stage 2,Candidate Filter (4-pt),198.6548,170.9088,266.6336,0.0,0.0,0.0,
+s2_circle_test_ms,Stage 2,Circle Test (16-pt),22.5638,19.9553,29.4762,0.0,0.0,0.0,
+s2_score_ms,Stage 2,FAST Score Kernel,31.4674,27.1693,43.3323,2.3948,2.3053,2.5338,13.14
+s2_nms_ms,Stage 2,NMS 7×7 (+ atomicAdd),24.2153,22.3521,28.7457,0.7108,0.6712,0.766,34.07
+s2_topk_ms,Stage 2,Top-K Selection (Bitonic Sort),2.8345,2.4609,3.5687,0.6403,0.5745,0.7083,4.43
+s3_pattern_ms,Stage 3,Sampling Pattern,0.0237,0.0217,0.0288,0.0302,0.0233,0.0403,0.79
+s3_border_check_ms,Stage 3,Border Check,39.5373,32.2147,58.2823,0.0,0.0,0.0,
+s3_descriptor_ms,Stage 3,Descriptor Packing 256-bit,30.5786,27.0697,38.8088,0.3738,0.3483,0.4094,81.81
+s4_validation_ms,Stage 4,Input Validation,0.0001,0.0001,0.0001,0.0002,0.0001,0.0002,
+s4_hamming_ms,Stage 4,Hamming + 1NN/2NN,568.2758,477.2024,839.5766,0.7984,0.7351,0.8847,711.77
+s4_search_ms,Stage 4,Search (V0 separate),23.9626,20.4832,34.5459,0.0,0.0,0.0,
+s4_filtering_ms,Stage 4,Ratio Filter & Sort,0.2715,0.235,0.3498,0.0996,0.0903,0.1141,2.73
+s5_sampling_ms,Stage 5,LCG 4-Point Sampling,0.0505,0.0439,0.0655,0.027,0.0227,0.0344,1.87
+s5_dlt_solve_ms,Stage 5,Normalized DLT 8×8 (FP64),0.5348,0.4647,0.7369,0.1011,0.0942,0.1112,5.29
+s5_evaluation_ms,Stage 5,Reprojection & Inlier Count,27.9496,25.2859,36.0507,4.8133,4.4265,5.3134,5.81
+s6_canvas_ms,Stage 6,Canvas Bounds & H^-1 (Host),0.0122,0.0108,0.0158,0.0118,0.0106,0.0135,1.03
+s6_warping_ms,Stage 6,Inverse Bilinear Warp,1101.3887,1021.8783,1341.3298,26.9808,24.998,29.9045,40.82
+s6_blending_ms,Stage 6,Separable L1 DT & Feather Blend,651.0811,613.3641,724.4605,25.9357,24.2215,28.506,25.1

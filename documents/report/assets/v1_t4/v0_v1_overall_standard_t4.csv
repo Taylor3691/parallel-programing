@@ -1,0 +1,4 @@
+﻿size,label,pairs,v0_avg_ms,v0_min_ms,v0_max_ms,v1_pure_compute_avg_ms,v1_pure_compute_min_ms,v1_pure_compute_max_ms,v1_xfer_avg_ms,v1_xfer_min_ms,v1_xfer_max_ms,v1_gpu_plus_xfer_ms,v1_host_glue_avg_ms,v1_host_glue_min_ms,v1_host_glue_max_ms,v1_wall_avg_ms,v1_wall_min_ms,v1_wall_max_ms,speedup_compute,speedup_gpu_xfer,speedup_wall
+small,Small (1280×720),5,913.3,806.09,1135.97,15.45,14.96,15.87,5.46,5.33,5.68,20.91,22.18,21.17,23.55,43.09,41.93,44.75,59.12,43.68,21.2
+medium,Medium (1920×1080),5,1574.41,1401.96,2063.74,27.54,26.52,28.78,10.96,10.66,11.38,38.49,48.26,45.56,50.77,86.75,84.24,89.63,57.18,40.9,18.15
+large,Large (3840×2160),5,4698.94,4277.74,5353.82,66.54,61.95,73.31,40.88,40.03,41.97,107.42,193.32,183.14,201.42,300.75,292.74,305.82,70.61,43.74,15.62
