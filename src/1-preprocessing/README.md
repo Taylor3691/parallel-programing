@@ -18,7 +18,17 @@
   3. **Xử lý biên (`BORDER_REFLECT_101`):** Khi tọa độ lân cận vượt ngoài $[0, W-1]$ hoặc $[0, H-1]$, phản xạ đối xứng qua pixel biên (ví dụ `-1 -> 1`, `W -> W-2`).
   4. **Tích chập 2D / tách 1D ngang-dọc:** Nhân cộng các lân cận trong cửa sổ $5\times 5$ (hoặc 5-tap ngang $\rightarrow$ trung gian Q8.8 $\rightarrow$ 5-tap dọc ở V3), làm tròn và ép ngưỡng về `uint8_t` $[0, 255]$.
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Hệ số chuyển ảnh xám BT.601 | `0.299, 0.587, 0.114` (`V0_grayscale_calculate_luminance` / `v3_prep_rgb_to_gray_f`) | `0.299R + 0.587G + 0.114B` | Trọng số quy đổi 3 kênh RGB sang độ sáng ảnh xám | Chuẩn quốc tế ITU-R BT.601 phản ánh đúng độ nhạy mắt người với kênh xanh lá |
+| Kích thước kernel Gaussian | `ksize` (`kV3PrepKernelSize`) | `5` (`5×5`) | Kích thước cửa sổ tích chập làm mượt ảnh | Đủ lớn để khử nhiễu cảm biến trước FAST-9 mà không làm mờ mất chi tiết góc sắc nét |
+| Bán kính kernel Gaussian | `radius` (`kV3PrepRadius`) | `2` | Số pixel mở rộng mỗi phía từ tâm (`(ksize - 1) / 2`) | Tương ứng trực tiếp với kernel $5\times 5$, giữ vùng halo Shared Memory nhỏ gọn (`+4` phần tử/chiều) |
+| Độ lệch chuẩn Gaussian | `sigma` (`kV3PrepSigma`) | `1.0` | Độ trải rộng của phân bố trọng số Gaussian | Chuẩn mặc định cho lọc $5\times 5$ ($\approx 2\sigma$ phủ trọn bán kính 2), cân bằng giữa khử nhiễu và giữ cạnh |
+| Chế độ xử lý biên | `V0_blur_reflect101` / `v3_prep_reflect101` | `BORDER_REFLECT_101` | Phản chiếu đối xứng qua pixel biên khi vượt giới hạn ảnh | Tránh tạo viền đen giả (zero-padding) dễ sinh keypoint giả dọc mép ảnh ở Stage 2 |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|

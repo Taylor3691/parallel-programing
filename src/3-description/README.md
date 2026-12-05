@@ -18,7 +18,17 @@
   3. **So sánh cường độ xám 256 cặp:** Tại keypoint hợp lệ, với mỗi cặp $k \in [0, 255]$, so sánh $I(x + dx_1, y + dy_1) < I(x + dx_2, y + dy_2)$; nếu đúng thì bật bit thứ `k % 32` trong từ `uint32_t` thứ `k / 32`.
   4. **Đóng gói & Nén giữ thứ tự:** Ghi 8 từ `uint32_t` cho mỗi descriptor và nén danh sách kết quả giữ nguyên thứ tự gốc của các keypoint hợp lệ (dùng Kogge-Stone prefix-sum trên GPU ở V3).
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Độ dài vector mô tả | `BriefConfig::descriptor_bits` (`BriefDescriptor::kWordCount = 8`) | `256` bit (`8 × uint32_t`) | Số phép so sánh nhị phân tạo nên 1 descriptor | Đủ khả năng phân biệt cao trong không gian nhị phân, vừa tròn 32 byte (2×`uint4`) để tối ưu băng thông GPU |
+| Bán kính vùng lân cận (Patch) | `BriefConfig::patch_radius` | `15` (patch `31×31`) | Nửa kích thước vùng lấy mẫu xung quanh keypoint | Vùng $31\times 31$ đủ rộng để nắm bắt ngữ cảnh cục bộ quanh góc mà không quá nhạy với biến dạng phối cảnh |
+| Xoay theo hướng keypoint | `BriefConfig::use_keypoint_angle` | `false` | Không xoay mẫu cặp điểm theo góc định hướng | Các cặp ảnh panorama chỉ xoay/lia ngang nhỏ; tắt hướng giữ tính đơn giản, nhanh và bit-exact giữa V0–V3 |
+| Seed sinh mẫu cặp điểm | `BriefConfig::pattern_seed` | `0x42524945u` (`"BRIE"`) | Giá trị khởi tạo cố định cho bộ sinh 256 cặp tọa độ mẫu | Đảm bảo tập mẫu cặp điểm giống hệt nhau tuyệt đối giữa CPU V0 và các phiên bản GPU V1–V3 |
+| Chế độ xử lý keypoint sát biên | `BriefConfig::border_mode` | `BriefBorderMode::Reject` | Loại bỏ keypoint nếu patch $31\times 31$ chạm ra ngoài ảnh | Tránh ngoại suy pixel biên làm sai lệch vector mô tả, bảo đảm mọi bit đều đo trên dữ liệu ảnh thật |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|

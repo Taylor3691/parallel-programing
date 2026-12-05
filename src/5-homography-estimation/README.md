@@ -19,7 +19,16 @@
   4. **Đánh giá Inliers:** Chiếu toàn bộ điểm B qua $H$ và tính sai số tái chiếu đối xứng/thuận; điểm có sai số `< inlier_threshold` (`3.0 * max(1.0, W_A / 1280.0)`) được tính là inlier.
   5. **Chọn giả thuyết tốt nhất (`best_H`):** Chọn $H$ có `inlier_count` lớn nhất (nếu hòa thì chọn `avg_inlier_error` nhỏ nhất).
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Số vòng lặp RANSAC | `HomographyConfig::max_iterations` | `1000` | Số giả thuyết 4 điểm được sinh và đánh giá | Đảm bảo xác suất tìm đúng tập inlier $> 99\%$ ngay cả khi tỉ lệ ngoại lai lên tới ~50%, đồng thời vừa đủ 1000 luồng GPU |
+| Ngưỡng sai số Inlier | `HomographyConfig::inlier_threshold` | `3.0` px *(scale theo ảnh: `3.0 * max(1.0, W_A / 1280.0)`)* | Sai số tái chiếu tối đa tính theo pixel để coi là inlier | `3.0 px` ở chuẩn 720p và tự co giãn tuyến tính theo chiều rộng ảnh giúp giữ độ khắt khe đồng nhất từ 720p tới 4K |
+| Seed bộ sinh ngẫu nhiên LCG | `HomographyConfig::seed` | `42` | Hạt giống cố định cho bộ sinh chỉ số mẫu LCG | Đảm bảo 1000 bộ 4 điểm được lấy mẫu giống hệt nhau giữa V0–V3, giúp kiểm chứng `MACE < 0.01 px` |
+| Ngưỡng kiểm tra thẳng hàng | `eps` (`V0__homography_check_collinear`) | `1e-4` | Ngưỡng trị tuyệt đối tích có hướng phát hiện 3 điểm thẳng hàng | Loại các bộ 4 điểm suy biến trước khi giải DLT $8\times 8$, tránh ma trận suy biến hoặc nghiệm nổ vô cực |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|

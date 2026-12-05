@@ -18,7 +18,16 @@
   3. **Lọc theo ngưỡng & Ratio Test:** Giữ lại ứng viên khi `best_dist <= max_hamming_distance` (`256`) và thỏa Lowe's Ratio Test: `best_dist < ratio_threshold * second_dist` (nếu `cross_check = true`, kiểm tra đối xứng ngược từ $B \to A$).
   4. **Nén & Sắp xếp:** Thu gọn danh sách match hợp lệ và sắp xếp tăng dần theo `distance` (cùng `index_a` tăng dần khi hòa).
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Ngưỡng tỉ lệ Lowe's Ratio Test | `MatchingConfig::ratio_threshold` | `0.75f` | Yêu cầu `best_dist < 0.75 * second_dist` để giữ match | Giá trị kinh điển của David Lowe giúp loại mạnh các cặp khớp mơ hồ ở vùng lặp họa tiết (sân bãi, hàng rào) |
+| Khoảng cách Hamming tối đa | `MatchingConfig::max_hamming_distance` | `256` | Ngưỡng trần số bit khác nhau (`best_dist <= max_dist`) | Cho phép mọi độ dài vector 256-bit đi qua bộ lọc Ratio Test mà không cắt cứng sớm các cặp hợp lệ ở góc xoay/chói |
+| Kiểm tra đối xứng hai chiều | `MatchingConfig::cross_check` | `false` | Tắt kiểm tra 2 chiều ($A\to B$ và $B\to A$) mặc định | Lowe's Ratio Test (`0.75`) đã đủ lọc ngoại lai chính xác; tắt cross-check giúp tiết kiệm gấp đôi thời gian tính all-pairs |
+| Sắp xếp theo khoảng cách | `MatchingConfig::sort_by_distance` | `true` | Sắp xếp danh sách match tăng dần theo `distance` | Giữ thứ tự đầu ra tất định 100% giữa CPU V0 và GPU V1–V3 để đối chiếu và lấy mẫu ở Stage 5 |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -19,7 +19,17 @@
   4. **Non-Maximum Suppression ($7\times 7$):** Giữ lại pixel là cực đại trong cửa sổ $7\times 7$ (`nms_radius = 3`) với quy tắc phá hòa tất định (`ny < y || (ny == y && nx < x)` thắng).
   5. **Nén luồng & Chọn Top-$K$ (`K = 5000`):** Thu gọn danh sách ứng viên (`atomicAdd` trên GPU) và sắp xếp theo `(response DESC, y ASC, x ASC)` (`std::partial_sort` trên CPU; **Parallel Bitonic Sort** tự viết trên GPU) để lấy tối đa `5000` keypoints tất định 100%.
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Ngưỡng cường độ sáng FAST | `FASTConfig::threshold` | `20` | Độ chênh lệch mức xám tối thiểu `|I_p - I_c| > threshold` | Mức cân bằng kinh điển cho ảnh ngoài trời/trong nhà: đủ nhạy ở vùng ánh sáng vừa, ít bắt nhiễu hạt |
+| Số pixel liên tiếp trên vòng tròn | `FASTConfig::consecutive_pixels` | `9` | Số điểm liên tiếp trên vòng tròn 16 pixel cùng sáng hơn hoặc tối hơn tâm | Cấu hình FAST-9 chuẩn OpenCV cho độ lặp lại (*repeatability*) góc cao nhất trong họ FAST |
+| Bật khử cực đại địa phương | `FASTConfig::use_nms` | `true` | Chỉ giữ pixel có `response` lớn nhất trong lân cận | Loại bỏ cụm điểm trùng lặp quanh một góc thật, giúp phân bố keypoint đều và tăng tỉ lệ match đúng |
+| Bán kính cửa sổ NMS | `FASTConfig::nms_radius` | `3` (cửa sổ `7×7`) | Bán kính vùng lân cận kiểm tra cực đại địa phương | Khớp với đường kính vòng tròn Bresenham 7 px của FAST, tránh các góc liền kề đè lên nhau |
+| Số lượng keypoint tối đa | `FASTConfig::max_keypoints` | `5000` | Giới hạn số điểm đặc trưng mạnh nhất giữ lại mỗi ảnh | Giới hạn chi phí đối sánh all-pairs $O(N_A \cdot N_B)$ ở Stage 4 ở mức $\le 25\text{M}$ cặp, đồng thời đủ dày cho 4K |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|

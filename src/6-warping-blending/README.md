@@ -18,7 +18,16 @@
   3. **Tính khoảng cách Manhattan $L_1$ tới biên Mask:** Tính khoảng cách $L_1$ từ mỗi pixel hợp lệ tới biên ngoài gần nhất (trên CPU dùng 2 lượt quét raster; trên GPU dùng **Separable Row-DT + Col-DT**, V3 bổ sung **SMEM Transpose** để truy cập bộ nhớ coalesced).
   4. **Feather Blending:** Tại vùng chỉ có A hoặc B thì giữ nguyên pixel; tại vùng chồng lấp tính trọng số $w_A, w_B$ từ bản đồ khoảng cách $L_1$ và trộn theo công thức `llround((wa * A + wb * B) / (wa + wb))`.
 
-## 3. Bảng Lịch Sử Thay Đổi & Cải Tiến
+## 3. Bảng Tham Số Cố Định (V0–V3)
+
+| Tên tham số | Tên biến trong code | Giá trị | Ý nghĩa | Lý do chọn giá trị này |
+|---|---|---|---|---|
+| Giới hạn số pixel Canvas | `WarpingBlendingConfig::max_canvas_pixels` | `200000000ULL` *(mặc định struct `32000000`, pipeline V0–V3 đặt `200M`)* | Ngưỡng trần diện tích canvas đầu ra cho phép cấp phát | Ngăn tràn RAM/VRAM (OOM) khi gặp ma trận $H$ suy biến phóng ảnh B ra vô cực (như case `site_06` 4K) |
+| Dung sai kiểm tra biên Warp | `1e-7` (`V0-warping.cpp` / `V1–V3` kernels) | `1e-7` | Sai số cho phép quanh `[0, W-1]` và `[0, H-1]` khi inverse warp | Tránh mất các pixel nằm đúng trên đường biên do sai số dấu phẩy động FP64 của phép nhân $H^{-1}$ |
+| Giá trị Mask hợp lệ | `mask_a`, `mask_b` | `255` (hợp lệ) / `0` (trống) | Mặt nạ nhị phân đánh dấu vùng có dữ liệu ảnh thật trên canvas | Chuẩn `uint8_t` 1 byte/pixel đơn giản, tương thích trực tiếp với Separable $L_1$ Distance Transform và Feather Blend |
+| Số chunk truyền Async D2H (V2/V3) | `kV2D2hChunks` / `kV3D2hChunks` | `4` | Số phần chia đều ảnh panorama khi copy bất đồng bộ GPU $\to$ Host | Cho phép chồng lấn D2H qua PCIe với thao tác copy từng hàng về `ColorImage` trên CPU để giảm độ trễ cuối Stage 6 |
+
+## 4. Bảng Lịch Sử Thay Đổi & Cải Tiến
 
 | Phiên bản | Ngày | Người thực hiện | Commit / PR | Bottleneck phát hiện (`nsys`/`ncu`) | Thay đổi & Ý tưởng cải tiến | Thời gian TB (`small` / `medium` / `large`) | Speedup vs V0 | Speedup vs bản trước | Kiểm chứng vs V0 | Trạng thái |
 |---|---|---|---|---|---|---|---|---|---|---|
