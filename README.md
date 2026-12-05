@@ -86,7 +86,7 @@ Cú pháp theo yêu cầu đề bài:
 - `<left_image>`: Đường dẫn ảnh RGB bên trái (Ảnh A, hệ quy chiếu chuẩn).
 - `<right_image>`: Đường dẫn ảnh RGB bên phải (Ảnh B, cần warp vào A).
 - `<output_image>`: Đường dẫn lưu ảnh kết quả (ví dụ `.jpg`, `.png`).
-- `--version <V>`: Chọn phiên bản (hiện tại hỗ trợ `0` cho V0 Sequential CPU).
+- `--version <V>`: Chọn phiên bản (hiện tại hỗ trợ `0`–`3`: V0 Sequential CPU, V1 Basic CUDA, V2 Device-Resident CUDA, V3 Memory-Optimized CUDA).
 - `[--runs N]`: Số lần chạy đo đạc lấy trung bình (mặc định: `5`).
 
 **Ví dụ chạy thực tế trên dataset:**

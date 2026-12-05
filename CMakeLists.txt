@@ -385,6 +385,7 @@ if(CMAKE_CUDA_COMPILER)
         src/3-description/V3-BRIEF.cu
         src/4-matching/V3-matching.cu
         src/6-warping-blending/V3-warping-blending.cu
+        src/pipeline/v3_pipeline_runner.cu
     )
     target_link_libraries(v3_pipeline_cuda PUBLIC
         v2_pipeline_cuda
@@ -392,17 +393,24 @@ if(CMAKE_CUDA_COMPILER)
     # Bit-exactness vs V0/V1/V2: no FMA contraction in Stage 6 (same flag as V1/V2).
     set_source_files_properties(src/6-warping-blending/V3-warping-blending.cu
         PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+else()
+    add_library(v3_pipeline_cuda STATIC
+        src/pipeline/v3_pipeline_runner_stub.cpp
+    )
+    target_link_libraries(v3_pipeline_cuda PUBLIC
+        v2_pipeline_cuda
+    )
 endif()
 
-if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v3_stage1.cpp")
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v3_stage1.cpp")
     add_executable(test_v3_stage1 tests/stage1/test_v3_stage1.cpp)
     target_link_libraries(test_v3_stage1 PRIVATE v3_pipeline_cuda cuda_foundation)
 endif()
-if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_v3_stage4.cpp")
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage4/test_v3_stage4.cpp")
     add_executable(test_v3_stage4 tests/stage4/test_v3_stage4.cpp)
     target_link_libraries(test_v3_stage4 PRIVATE v3_pipeline_cuda stage4_matching cuda_foundation)
 endif()
-if(TARGET v3_pipeline_cuda AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test_v3_stage6.cpp")
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage6/test_v3_stage6.cpp")
     add_executable(test_v3_stage6 tests/stage6/test_v3_stage6.cpp)
     target_link_libraries(test_v3_stage6 PRIVATE v3_pipeline_cuda stage6_warping_blending cuda_foundation)
 endif()
@@ -417,6 +425,7 @@ add_executable(stitch
     src/benchmark/benchmark_harness.cpp
 )
 target_link_libraries(stitch PRIVATE
+    v3_pipeline_cuda
     v2_pipeline_cuda
     stage6_warping_blending
     stage5_homography
@@ -440,6 +449,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark.cpp")
         src/benchmark/benchmark_harness.cpp
     )
     target_link_libraries(test_benchmark PRIVATE
+        v3_pipeline_cuda
         v2_pipeline_cuda
         stage6_warping_blending
         stage5_homography
@@ -467,6 +477,25 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v2_pip
         src/pipeline/v1_pipeline_runner.cpp
     )
     target_link_libraries(test_v2_pipeline PRIVATE
+        v2_pipeline_cuda
+        stage6_warping_blending
+        stage5_homography
+        stage4_matching
+        stage3_description
+        stage2_keypoint_detection
+        stage1_preprocessing
+        image_base
+    )
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v3_pipeline.cpp")
+    add_executable(test_v3_pipeline
+        tests/test_v3_pipeline.cpp
+        src/pipeline/v0_pipeline_runner.cpp
+        src/pipeline/v1_pipeline_runner.cpp
+    )
+    target_link_libraries(test_v3_pipeline PRIVATE
+        v3_pipeline_cuda
         v2_pipeline_cuda
         stage6_warping_blending
         stage5_homography

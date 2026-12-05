@@ -17,7 +17,7 @@
  * @brief Structured configuration parsed from command-line arguments.
  *
  * Syntax:
- *   ./stitch <left_image> <right_image> <output_image> --version <0|1|2|...> [--runs N]
+ *   ./stitch <left_image> <right_image> <output_image> --version <0|1|2|3|...> [--runs N]
  */
 struct CliOptions {
     std::string left_image_path;
@@ -36,17 +36,18 @@ struct CliOptions {
            << " CSC14120 - Panorama Image Stitching\n"
            << "========================================================================\n"
            << "Usage:\n"
-           << "  ./stitch <left_image> <right_image> <output_image> --version <0|1|2|...> [--runs N]\n\n"
+           << "  ./stitch <left_image> <right_image> <output_image> --version <0|1|2|3|...> [--runs N]\n\n"
            << "Positional arguments:\n"
            << "  <left_image>        Path to left RGB image (Image A, reference frame)\n"
            << "  <right_image>       Path to right RGB image (Image B, to be warped onto A)\n"
            << "  <output_image>      Path to output panorama image (e.g. .jpg, .png)\n\n"
            << "Required options:\n"
-           << "  --version <0|1|...> Implementation version:\n"
+           << "  --version <0|1|2|3> Implementation version:\n"
            << "                        0: V0 - Sequential CPU (Single-thread reference)\n"
            << "                        1: V1 - Basic CUDA (6-stage GPU kernels)\n"
            << "                        2: V2 - Device-Resident CUDA (Pinned + 2 Streams)\n"
-           << "                        3+: V3/V4 - Optimized CUDA (Upcoming)\n\n"
+           << "                        3: V3 - Memory-Optimized CUDA (SMEM + Coalesced + Constant)\n"
+           << "                        4+: Upcoming\n\n"
            << "Optional options:\n"
            << "  --runs <N>          Number of timed benchmark repetitions (default: 5)\n"
            << "  -h, --help          Show this help message and exit\n"
