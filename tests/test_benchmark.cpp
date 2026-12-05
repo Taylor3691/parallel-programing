@@ -1,6 +1,7 @@
 #include "benchmark/cli_options.hpp"
 #include "pipeline/v0_pipeline_runner.hpp"
 #include "pipeline/v1_pipeline_runner.hpp"
+#include "pipeline/v3_pipeline_runner.hpp"
 #include "benchmark/benchmark_harness.hpp"
 #include "cuda_device_types.hpp"
 
@@ -265,6 +266,60 @@ void test_pipeline_runner_v1_execution() {
 #endif
 }
 
+// 13. End-to-end V3 (Memory-Optimized CUDA) Pipeline execution & CLI version 3 parsing
+void test_pipeline_runner_v3_execution() {
+    std::vector<const char*> args = {"./stitch", "imgA.jpg", "imgB.jpg", "out.jpg", "--version", "3", "--runs", "2"};
+    CliOptions opts;
+    std::string err;
+    TEST_ASSERT(CliOptions::parse(static_cast<int>(args.size()), const_cast<char**>(args.data()), opts, err));
+    TEST_ASSERT(opts.version == 3);
+    TEST_ASSERT(opts.runs == 2);
+
+    V3PipelineRunner runner;
+    TEST_ASSERT(runner.getVersionId() == 3);
+    TEST_ASSERT(runner.getVersionName() == "V3 - Memory-Optimized CUDA (SMEM + Coalesced + Constant)");
+
+#if HAVE_CUDA
+    if (!cudaIsAvailable()) {
+        std::cout << "(skipped: no CUDA device) ";
+        return;
+    }
+
+    auto [pathA, pathB] = findSmallStandardPair();
+    TEST_ASSERT(!pathA.empty() && !pathB.empty());
+
+    ColorImage imgA(pathA);
+    ColorImage imgB(pathB);
+    TEST_ASSERT(!imgA.empty() && !imgB.empty());
+
+    PipelineRunResult res = runner.run(imgA, imgB);
+    TEST_ASSERT(res.success);
+    TEST_ASSERT(!res.gpu_name.empty());
+    TEST_ASSERT(res.keypoints_left > 500);
+    TEST_ASSERT(res.keypoints_right > 500);
+    TEST_ASSERT(res.raw_matches > 100);
+    TEST_ASSERT(res.inliers > 50);
+    TEST_ASSERT(res.timings.total_kernel_ms > 0.0);
+    TEST_ASSERT(res.timings.host_device_transfer_ms > 0.0);
+    TEST_ASSERT(res.timings.stage1_prep_ms > 0.0);
+    TEST_ASSERT(res.timings.stage2_fast_ms > 0.0);
+    TEST_ASSERT(res.timings.stage3_brief_ms > 0.0);
+    TEST_ASSERT(res.timings.stage4_matching_ms > 0.0);
+    TEST_ASSERT(res.timings.stage5_homography_ms > 0.0);
+    TEST_ASSERT(res.timings.stage6_warping_ms > 0.0);
+    TEST_ASSERT(res.timings.s6_warping_ms > 0.0);
+    TEST_ASSERT(res.timings.s6_blending_ms > 0.0);
+    TEST_ASSERT(!res.output_image.empty());
+    TEST_ASSERT(res.output_image.getWidth() > imgA.getWidth());
+#else
+    ColorImage tiny(16, 16, 100, 100, 100);
+    PipelineRunResult res = runner.run(tiny, tiny);
+    TEST_ASSERT(!res.success);
+    TEST_ASSERT(res.error_message.find("HAVE_CUDA=0") != std::string::npos);
+    std::cout << "(CPU-only build: HAVE_CUDA=0) ";
+#endif
+}
+
 int main() {
     std::cout << "======================================================\n"
               << "       Running CLI & Pipeline Unit Test Suite         \n"
@@ -282,9 +337,10 @@ int main() {
     RUN_TEST(test_pipeline_runner_v0_execution);
     RUN_TEST(test_benchmark_harness_statistics);
     RUN_TEST(test_pipeline_runner_v1_execution);
+    RUN_TEST(test_pipeline_runner_v3_execution);
 
     std::cout << "======================================================\n"
-              << "Summary: 12/12 tests passed.\n"
+              << "Summary: 13/13 tests passed.\n"
               << "======================================================\n";
     return 0;
 }
