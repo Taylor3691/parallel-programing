@@ -376,6 +376,22 @@ else()
 endif()
 
 # ==============================================================================
+# V3 Pipeline Library (Memory Hierarchy Optimization: SMEM + Coalesced + Constant)
+# ==============================================================================
+if(CMAKE_CUDA_COMPILER)
+    add_library(v3_pipeline_cuda STATIC
+        src/1-preprocessing/V3-preprocessing.cu
+    )
+    target_link_libraries(v3_pipeline_cuda PUBLIC
+        v2_pipeline_cuda
+    )
+endif()
+
+if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage1/test_v3_stage1.cpp")
+    add_executable(test_v3_stage1
+        tests/stage1/test_v3_stage1.cpp
+    )
+    target_link_libraries(test_v3_stage1 PRIVATE v3_pipeline_cuda cuda_foundation)
 # V3 Stage 6 (analytical A + transposed coalesced DT + fused blend); other V3 stage branches
 # may add their own sources to the same v3_pipeline_cuda target.
 # ==============================================================================
