@@ -1,14 +1,9 @@
 .venv/
 .vscode/
 .tmp/
-build/
-build-*/
-build-cuda/
-build-wsl/
+build*/
 stitch
-stitch.exe
 output/
-report/
 
 __pycache__/
 .ipynb_checkpoints/
