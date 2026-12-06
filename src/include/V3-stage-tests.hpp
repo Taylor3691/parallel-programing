@@ -1,11 +1,13 @@
 /**
  * @file V3-stage-tests.hpp
- * @brief Pure C++17 standalone test and benchmark entry points for V3 CUDA stages.
- * @authors Nguyễn Tấn Hùng (23122007), Lê Đức Thành (23120165), Hoàng Minh Trung (23122014)
- * @date 2026-12-04
- *
- * Each stage owns one clearly separated section below ("Stage N") so that the per-stage branches
- * can be concatenated without conflicts.
+ * @brief Khai báo các điểm vào kiểm thử và benchmark độc lập (pure C++17) cho các stage CUDA V3.
+ * @authors Nguyễn Tấn Hùng (23122007), Lê Đức Thành (23120165), Hoàng Minh Trung (23122014), Hoàng Ngọc (23120146)
+ * @date 2026-12-05
+ * @history
+ *   - 2026-12-02 | Nguyễn Tấn Hùng (23122007): Thêm entry point kiểm thử/benchmark Stage 1 V3.
+ *   - 2026-12-03 | Lê Đức Thành (23120165): Thêm entry point kiểm thử/benchmark Stage 3 V3.
+ *   - 2026-12-04 | Hoàng Minh Trung (23122014): Thêm entry point kiểm thử/benchmark Stage 4 & Stage 6 V3.
+ *   - 2026-12-05 | Hoàng Ngọc (23120146): Sửa lỗi biên dịch tích hợp V3.
  */
 
 #pragma once

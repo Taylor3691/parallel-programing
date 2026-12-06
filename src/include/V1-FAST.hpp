@@ -1,6 +1,6 @@
 /**
  * @file V1-FAST.hpp
- * @brief Header declarations for Stage 2 V1 (Basic CUDA) FAST-9 corner detection, NMS, and Bitonic Top-K.
+ * @brief Khai báo giao diện Stage 2 V1 (Basic CUDA): phát hiện góc FAST-9, NMS 7x7 và Bitonic Sort Top-K.
  * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-01
  */

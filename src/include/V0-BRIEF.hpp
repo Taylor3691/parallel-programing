@@ -1,6 +1,6 @@
 /**
  * @file V0-BRIEF.hpp
- * @brief Header declarations for Stage 3 BRIEF description, BriefConfig, and DescribedKeypoint.
+ * @brief Khai báo giao diện Stage 3 (V0 CPU): mô tả đặc trưng BRIEF-256, BriefConfig và DescribedKeypoint.
  * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
  * @date 2026-11-29
  * @history

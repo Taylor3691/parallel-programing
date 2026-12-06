@@ -1,11 +1,10 @@
 /**
  * @file v2_stages_1to5.cu
- * @brief V2 device-resident CUDA kernels & non-blocking stream launchers for Stages 1 through 5.
+ * @brief Triển khai các CUDA kernel & launcher chạy trực tiếp trên VRAM (non-blocking streams) cho Stages 1–5 (V2).
+ *        Giữ nguyên toán học và quy tắc phá vỡ hòa của V1 để bảo toàn kết quả bit-exact 100%,
+ *        chỉ cô lập tối ưu hệ thống (Device-Resident VRAM, Pinned Memory, Reusable Workspace, 2 CUDA Streams).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
- *
- * APOD Isolation Note: Every mathematical formula, boundary check, tie-breaking rule, and kernel
- * mapping is kept identical to V1 so V2 strictly isolates Lecture 07 System/Pipeline optimizations
- * (Device-Resident VRAM, Pinned Host Memory, Reusable Workspace, and 2-Stream Concurrency).
  */
 
 #include "V2-device-stages.hpp"
@@ -36,7 +35,7 @@ constexpr int kV2InfDistance = 999999;
 constexpr int kV2RansacBlockSize = 128;
 
 // =========================================================================
-// STAGE 1: PREPROCESSING (GRAYSCALE BT.601 + 2D GAUSSIAN BLUR 5x5)
+// STAGE 1: TIỀN XỬ LÝ (GRAYSCALE BT.601 + GAUSSIAN BLUR 2D 5x5)
 // =========================================================================
 
 __device__ __forceinline__ int v2_prep_reflect101(int p, int len) {
@@ -81,6 +80,7 @@ std::vector<float> v2_prep_create_gaussian_kernel_5x5(double sigma = kV2Gaussian
     return out;
 }
 
+// [Stage 1 V2] Chuyển ảnh RGB sang Grayscale BT.601 trên stream bất đồng bộ (1 thread/pixel).
 __global__ void v2_grayscale_kernel(
     const std::uint8_t* __restrict__ d_rgb,
     std::uint8_t* __restrict__ d_gray,
@@ -98,6 +98,7 @@ __global__ void v2_grayscale_kernel(
     d_gray[idx] = v2_prep_clamp_u8(rounded);
 }
 
+// [Stage 1 V2] Lọc Gaussian 2D 5x5 trên ảnh xám (biên reflect-101, đọc từ global memory).
 __global__ void v2_gaussian_blur_2d_kernel(
     const std::uint8_t* __restrict__ d_gray,
     std::uint8_t* __restrict__ d_out,
@@ -129,7 +130,7 @@ __global__ void v2_gaussian_blur_2d_kernel(
 }
 
 // =========================================================================
-// STAGE 2: FAST-9 CORNER DETECTION, NMS & CUSTOM BITONIC SORT TOP-K
+// STAGE 2: PHÁT HIỆN GÓC FAST-9, NMS & BITONIC SORT TOP-K
 // =========================================================================
 
 __device__ __forceinline__ bool v2_fast_check_continuous_arc(
@@ -222,6 +223,7 @@ __device__ __forceinline__ float v2_fast_calculate_corner_score(
     return max_score;
 }
 
+// [Stage 2 V2] Tính điểm góc FAST-9 (kiểm tra nhanh 4 điểm + vòng tròn 16 điểm) trên ảnh đã làm mượt.
 __global__ void v2_fast_score_kernel(
     const std::uint8_t* __restrict__ d_gray,
     int width,
@@ -278,6 +280,7 @@ __global__ void v2_fast_score_kernel(
     d_scores[idx] = v2_fast_calculate_corner_score(diffs, threshold, consecutive_pixels);
 }
 
+// [Stage 2 V2] Lọc cực đại địa phương NMS 7x7 và nén các keypoint vượt cực đại bằng atomicAdd.
 __global__ void v2_fast_nms_compact_kernel(
     const float* __restrict__ d_scores,
     int width,
@@ -348,6 +351,7 @@ __device__ __forceinline__ bool v2_fast_kp_comes_before(
     return a.x < b.x;
 }
 
+// [Stage 2 V2] Đệm mảng keypoint lên lũy thừa của 2 bằng phần tử sentinel (score = -1) cho Bitonic Sort.
 __global__ void v2_fast_pad_keypoints_kernel(
     DeviceKeypoint* __restrict__ d_keypoints,
     int count,
@@ -359,6 +363,7 @@ __global__ void v2_fast_pad_keypoints_kernel(
     }
 }
 
+// [Stage 2 V2] Một bước so sánh-hoán đổi của Parallel Bitonic Sort Top-K (giảm dần score, hòa theo y rồi x).
 __global__ void v2_bitonic_sort_step_kernel(
     DeviceKeypoint* __restrict__ d_data,
     int n,
@@ -400,9 +405,10 @@ int v2_fast_next_power_of_two(int n) {
 }
 
 // =========================================================================
-// STAGE 3: BRIEF-256 + DETERMINISTIC ORDER-PRESERVING GPU COMPACTION
+// STAGE 3: BRIEF-256 + NÉN MẢNG BẢO TOÀN THỨ TỰ TRÊN GPU
 // =========================================================================
 
+// [Stage 3 V2] Trích xuất vector mô tả nhị phân BRIEF-256 (1 thread/keypoint) và đánh dấu hợp lệ theo biên patch.
 __global__ void v2_brief_describe_kernel(
     const std::uint8_t* __restrict__ d_gray,
     int width,
@@ -461,8 +467,8 @@ __global__ void v2_brief_describe_kernel(
 }
 
 /**
- * @brief Deterministic order-preserving GPU stream compaction for Stage 3 (n <= 5000).
- *        Uses 1-block chunked Kogge-Stone inclusive scan in shared memory (zero Thrust/CUB).
+ * @brief [Stage 3 V2] Nén danh sách keypoint + descriptor hợp lệ bảo toàn thứ tự trên GPU (n <= 5000).
+ *        Dùng Kogge-Stone inclusive scan theo chunk trong SMEM (1 block, không dùng Thrust/CUB).
  */
 __global__ void v2_compact_brief_kernel(
     const DeviceKeypoint* __restrict__ d_kps_in,
@@ -506,7 +512,7 @@ __global__ void v2_compact_brief_kernel(
 }
 
 // =========================================================================
-// STAGE 4: BRUTE-FORCE HAMMING MATCHING + ORDER-PRESERVING GPU COMPACTION
+// STAGE 4: SO KHỚP HAMMING VÉT CẠN + NÉN MẢNG BẢO TOÀN THỨ TỰ TRÊN GPU
 // =========================================================================
 
 __device__ __forceinline__ int v2_matching_hamming(
@@ -521,6 +527,7 @@ __device__ __forceinline__ int v2_matching_hamming(
     return d;
 }
 
+// [Stage 4 V2] So khớp vét cạn khoảng cách Hamming bằng __popc, tìm 1NN/2NN và lọc theo Lowe's Ratio Test.
 __global__ void v2_matching_bruteforce_kernel(
     const DeviceDescriptor* __restrict__ d_a,
     const DeviceDescriptor* __restrict__ d_b,
@@ -582,6 +589,7 @@ __global__ void v2_matching_bruteforce_kernel(
     d_matches[i] = m;
 }
 
+// [Stage 4 V2] Kiểm tra đối xứng hai chiều (cross-check) khi cấu hình bật cross_check.
 __global__ void v2_matching_crosscheck_kernel(
     const DeviceDescriptor* __restrict__ d_a,
     const DeviceDescriptor* __restrict__ d_b,
@@ -615,6 +623,7 @@ __global__ void v2_matching_crosscheck_kernel(
     }
 }
 
+// [Stage 4 V2] Nén danh sách cặp khớp hợp lệ vào mảng liên tục trên VRAM.
 __global__ void v2_compact_matches_kernel(
     const DeviceMatch* __restrict__ d_matches_in,
     int num_a,
@@ -664,9 +673,10 @@ __global__ void v2_compact_matches_kernel(
 }
 
 // =========================================================================
-// STAGE 5: GPU CORRESPONDENCE GATHER + RANSAC 4-POINT NORMALIZED DLT
+// STAGE 5: GOM CẶP TƯƠNG ỨNG TRÊN GPU + RANSAC 4-ĐIỂM NORMALIZED DLT
 // =========================================================================
 
+// [Stage 5 V2] Xây dựng mảng cặp tọa độ tương ứng (src B -> dst A) trực tiếp trên GPU từ kết quả Stage 4.
 __global__ void v2_build_correspondences_kernel(
     const V2MatchPair* __restrict__ d_pairs,
     int num_corrs,
@@ -743,6 +753,7 @@ __device__ void v2_ransac_matmul3x3(const double A[9], const double B[9], double
     }
 }
 
+// [Stage 5 V2] Giải 1000 giả thuyết RANSAC song song (1 thread/giả thuyết): chuẩn hóa Hartley + khử Gauss 8x8 FP64.
 __global__ void v2_ransac_dlt_kernel(
     const DeviceCorrespondence* __restrict__ d_corrs,
     const int* __restrict__ d_samples,
@@ -881,6 +892,7 @@ __global__ void v2_ransac_dlt_kernel(
     d_valid[iter] = 1;
 }
 
+// [Stage 5 V2] Đánh giá số lượng inlier và tổng sai số tái chiếu cho từng giả thuyết Homography.
 __global__ void v2_ransac_eval_kernel(
     const DeviceCorrespondence* __restrict__ d_corrs,
     int num_corrs,
@@ -937,9 +949,10 @@ __global__ void v2_ransac_eval_kernel(
 } // namespace
 
 // =========================================================================
-// PUBLIC V2 STAGE LAUNCHERS (STAGES 1..5)
+// CÁC LAUNCHER CÔNG KHAI STAGE 1..5 (V2)
 // =========================================================================
 
+// Khởi tạo 1 lần các bảng hằng (kernel Gaussian 5x5 và 256 cặp BRIEF) vào workspace VRAM dùng chung.
 void V2_init_cached_tables(
     GpuPipelineWorkspace& ws,
     const BriefConfig& brief_cfg,
@@ -985,6 +998,7 @@ void V2_init_cached_tables(
     }
 }
 
+// Launcher bất đồng bộ Stage 1 V2 trên stream: Grayscale -> Gaussian Blur 2D 5x5.
 void V2_stage1_launch(
     V2BranchWorkspace& br,
     const DeviceBuffer<float>& d_kernel25,
@@ -1021,6 +1035,7 @@ void V2_stage1_launch(
     ev_blur.recordStop(stream);
 }
 
+// Launcher bất đồng bộ Stage 2 V2 trên stream: FAST-9 -> NMS compaction -> Bitonic Sort Top-K.
 void V2_stage2_detect_launch(
     V2BranchWorkspace& br,
     int width,
@@ -1144,6 +1159,7 @@ int V2_stage2_sort_launch(
     return (cfg.max_keypoints > 0 && count > cfg.max_keypoints) ? cfg.max_keypoints : count;
 }
 
+// Launcher bất đồng bộ Stage 3 V2 trên stream: BRIEF-256 -> nén danh sách hợp lệ.
 void V2_stage3_launch(
     V2BranchWorkspace& br,
     int width,
@@ -1200,6 +1216,7 @@ void V2_stage3_launch(
     ev_s3_done.record(stream);
 }
 
+// Launcher Stage 4 V2 sau Stream Join: Brute-Force Hamming + Ratio Test (+ optional cross-check) + compaction.
 void V2_stage4_launch(
     GpuPipelineWorkspace& ws,
     int num_a,
@@ -1254,7 +1271,7 @@ void V2_stage4_launch(
     CUDA_CHECK_LAST_KERNEL();
     ev_filter_gpu.recordStop(stream);
 
-    // Single async D2H batch: 4-byte count + compact matches buffer (<= 100 KB) -> 1 sync instead of 2
+    // Gom chung 1 lượt async D2H: 4 byte đếm + buffer matches đã nén (<= 100 KB) -> chỉ cần 1 lần sync thay vì 2
     ev_d2h.recordStart(stream);
     ws.d_match_count.copyToHostAsync(ws.h_match_count.data(), 1, stream);
     ws.d_compact_matches.copyToHostAsync(ws.h_compact_matches.data(), static_cast<std::size_t>(num_a), stream);
@@ -1262,6 +1279,7 @@ void V2_stage4_launch(
     ev_matches_ready.record(stream);
 }
 
+// Launcher Stage 5 V2: dựng cặp tương ứng -> RANSAC 4-pt Normalized DLT + Eval -> chọn H tốt nhất trên host.
 void V2_stage5_launch(
     GpuPipelineWorkspace& ws,
     int num_corrs,
@@ -1317,7 +1335,7 @@ void V2_stage5_launch(
     CUDA_CHECK_LAST_KERNEL();
     ev_eval.recordStop(stream);
 
-    // Download only the 13 KB metadata summary (NOT the 72 KB d_H array!)
+    // Chỉ tải về 13 KB metadata tóm tắt (không tải mảng d_H 72 KB)
     ev_d2h_meta.recordStart(stream);
     ws.d_ransac_valid.copyToHostAsync(ws.h_ransac_valid.data(), max_iters_sz, stream);
     ws.d_ransac_counts.copyToHostAsync(ws.h_ransac_counts.data(), max_iters_sz, stream);

@@ -1,6 +1,6 @@
 /**
  * @file cuda_device_types.hpp
- * @brief Host/Device shared POD structs and GPU runtime query prototypes (pure C++17 & CUDA safe).
+ * @brief Các struct POD dùng chung host/device và prototype truy vấn thông tin GPU runtime (an toàn C++17 & CUDA).
  * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
  * @date 2026-12-03
  * @history

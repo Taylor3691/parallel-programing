@@ -1,8 +1,12 @@
 /**
  * @file V0-mactching.hpp
- * @brief Header declarations for Stage 4 Feature Matching, MatchingConfig, and Match.
- * @authors Hoàng Ngọc (23120146)
- * @date 2026-10-24
+ * @brief Khai báo giao diện Stage 4 (V0 CPU): so khớp đặc trưng Brute-Force Hamming, MatchingConfig và Match.
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ * @history
+ *   - 2026-10-17 | Hoàng Ngọc (23120146): Khởi tạo class/struct Stage 4 Brute-Force Hamming Matching.
+ *   - 2026-10-24 | Hoàng Ngọc (23120146): Hoàn thiện giao diện controller và đo thời gian Stage 4.
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata tác giả và mô tả đầu file.
  */
 
 #pragma once

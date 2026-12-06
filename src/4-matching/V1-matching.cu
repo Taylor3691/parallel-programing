@@ -1,6 +1,6 @@
 /**
  * @file V1-matching.cu
- * @brief Stage 4 V1 (Basic CUDA) brute-force Hamming matching with Lowe's ratio test.
+ * @brief Triển khai Stage 4 V1 (Basic CUDA): so khớp vét cạn khoảng cách Hamming (__popc) và Lowe's Ratio Test.
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-11-30
  */
@@ -23,12 +23,12 @@
 namespace {
 
 constexpr int kMatchBlockSize = 256;
-constexpr int kInfDistance = 999999;  // Same sentinel as V0 (best / second-best start value)
+constexpr int kInfDistance = 999999;  // Giá trị khởi tạo vô cực giống V0 (cho best / second-best)
 
 /**
- * @brief Hamming distance between two 256-bit descriptors (8 x 32-bit words).
+ * @brief Tính khoảng cách Hamming giữa hai descriptor 256-bit (8 từ 32-bit).
  *
- * XOR marks the differing bits, __popc counts them (one hardware instruction per word).
+ * Phép XOR đánh dấu các bit khác nhau, __popc đếm số bit đó (1 lệnh phần cứng mỗi từ).
  */
 __device__ __forceinline__ int v1_matching_hamming(
     const std::uint32_t (&a)[8],
@@ -43,13 +43,12 @@ __device__ __forceinline__ int v1_matching_hamming(
 }
 
 /**
- * @brief Basic CUDA brute-force matching kernel (1 thread per query descriptor of A).
+ * @brief Kernel so khớp vét cạn CUDA cơ bản (1 thread cho mỗi descriptor truy vấn của A).
  *
- * Fuses Hamming distance computation and nearest-neighbour search: the thread keeps the
- * query descriptor in registers, scans all B descriptors from global memory and tracks the
- * best and second-best candidate with strict '<' (so the lowest index wins ties, as in V0).
- * It then applies the absolute distance threshold and Lowe's ratio test and writes one
- * DeviceMatch per query (valid = 1 if the match survives the filters).
+ * Gộp tính khoảng cách Hamming và tìm láng giềng gần nhất: mỗi thread giữ descriptor truy vấn
+ * trong thanh ghi, quét toàn bộ descriptor của B từ global memory và theo dõi ứng viên tốt nhất
+ * / tốt nhì với phép so sánh '<' chặt (chỉ số nhỏ hơn thắng khi hòa, khớp V0). Sau đó áp dụng
+ * ngưỡng khoảng cách tuyệt đối và Lowe's Ratio Test, ghi ra một DeviceMatch (valid = 1 nếu đạt).
  */
 __global__ void v1_matching_bruteforce_kernel(
     const DeviceDescriptor* __restrict__ d_a,
@@ -65,7 +64,7 @@ __global__ void v1_matching_bruteforce_kernel(
         return;
     }
 
-    // Query descriptor A[i] stays in registers for the whole scan.
+    // Giữ descriptor truy vấn A[i] trong thanh ghi suốt vòng quét.
     std::uint32_t qa[8];
     for (int w = 0; w < 8; ++w) {
         qa[w] = d_a[i].words[w];
@@ -77,7 +76,7 @@ __global__ void v1_matching_bruteforce_kernel(
 
     for (int j = 0; j < num_b; ++j) {
         int d = v1_matching_hamming(qa, d_b[j]);
-        // Same update rule as V0__matching_update_best_candidates (strict '<').
+        // Quy tắc cập nhật giống V0__matching_update_best_candidates (dùng '<' chặt).
         if (d < best_distance) {
             second_distance = best_distance;
             best_distance = d;
@@ -87,10 +86,10 @@ __global__ void v1_matching_bruteforce_kernel(
         }
     }
 
-    // Absolute distance threshold.
+    // Ngưỡng khoảng cách tuyệt đối.
     bool pass = (best_distance <= max_hamming_distance);
 
-    // Lowe's ratio test (skipped when B has a single candidate, as in V0).
+    // Lowe's Ratio Test (bỏ qua khi B chỉ có 1 ứng viên, giống V0).
     if (pass && num_b > 1) {
         if (second_distance <= 0) {
             pass = (best_distance == 0);
@@ -100,7 +99,7 @@ __global__ void v1_matching_bruteforce_kernel(
         }
     }
 
-    // Ratio stored in the match, same rule as V0__matching_create_match.
+    // Tỷ số lưu vào match, cùng quy tắc với V0__matching_create_match.
     float ratio;
     if (second_distance > 0) {
         ratio = static_cast<float>(best_distance) / static_cast<float>(second_distance);
@@ -118,10 +117,10 @@ __global__ void v1_matching_bruteforce_kernel(
 }
 
 /**
- * @brief Mutual nearest-neighbour check (1 thread per query descriptor of A).
+ * @brief Kiểm tra láng giềng gần nhất hai chiều (cross-check, 1 thread cho mỗi descriptor của A).
  *
- * For every still-valid match (i -> j), scans all A descriptors for the nearest neighbour of
- * B[j]. If that reverse neighbour is not i (strict '<', lowest k wins ties) the match is invalidated.
+ * Với mỗi cặp khớp còn hợp lệ (i -> j), quét toàn bộ descriptor của A để tìm láng giềng gần nhất
+ * của B[j]. Nếu láng giềng ngược đó khác i (dùng '<' chặt, chỉ số k nhỏ hơn thắng khi hòa) thì hủy cặp khớp.
  */
 __global__ void v1_matching_crosscheck_kernel(
     const DeviceDescriptor* __restrict__ d_a,
@@ -137,7 +136,7 @@ __global__ void v1_matching_crosscheck_kernel(
         return;
     }
 
-    // Descriptor B[best_index] in registers.
+    // Giữ descriptor B[best_index] trong thanh ghi.
     std::uint32_t qb[8];
     int j = d_matches[i].index_b;
     for (int w = 0; w < 8; ++w) {
@@ -162,7 +161,7 @@ __global__ void v1_matching_crosscheck_kernel(
 static_assert(BriefDescriptor::kWordCount == 8,
               "DeviceDescriptor::words and the V1 kernels hardcode 8 words (256 bits)");
 
-/// @brief Copies BRIEF descriptors into the flat DeviceDescriptor layout used by the GPU.
+/// @brief Chuyển đổi BRIEF descriptor sang bố cục phẳng DeviceDescriptor cho GPU.
 std::vector<DeviceDescriptor> V1_matching_to_device_descriptors(const std::vector<DescribedKeypoint>& src) {
     std::vector<DeviceDescriptor> out(src.size());
     for (std::size_t i = 0; i < src.size(); ++i) {
@@ -184,7 +183,7 @@ Stage4Output V1_match(
     output.query_count = input.descriptors_a.size();
     output.candidate_count = input.descriptors_b.size();
 
-    // 1. Validation (same behaviour as V0: empty input -> no matches, no rejections)
+    // 1. Kiểm tra đầu vào (giống V0: đầu vào rỗng -> không có cặp khớp, không có cặp bị loại)
     auto val_start = std::chrono::high_resolution_clock::now();
     const bool is_empty = input.empty();
     auto val_end = std::chrono::high_resolution_clock::now();
@@ -202,7 +201,7 @@ Stage4Output V1_match(
         throw std::length_error("V1_match: descriptor count exceeds INT_MAX");
     }
 
-    // 2. Flatten descriptors on host and upload to GPU global memory
+    // 2. Trải phẳng descriptor trên host và nạp lên global memory của GPU
     const std::vector<DeviceDescriptor> h_a = V1_matching_to_device_descriptors(input.descriptors_a);
     const std::vector<DeviceDescriptor> h_b = V1_matching_to_device_descriptors(input.descriptors_b);
 
@@ -213,7 +212,7 @@ Stage4Output V1_match(
     d_b.copyFromHost(h_b.data(), h_b.size(), transfer_ms);
     DeviceBuffer<DeviceMatch> d_matches(num_a);
 
-    // 3. Main kernel: Hamming + nearest-neighbour search + threshold + ratio test
+    // 3. Kernel chính: tính Hamming + tìm láng giềng gần nhất + ngưỡng + Lowe's Ratio Test
     const int num_a_i32 = static_cast<int>(num_a);
     const int num_b_i32 = static_cast<int>(num_b);
     const int grid_size = cudaDivUp(num_a_i32, kMatchBlockSize);
@@ -232,7 +231,7 @@ Stage4Output V1_match(
     CUDA_CHECK_LAST_KERNEL();
     const double hamming_kernel_ms = kernel_timer.stopMs();
 
-    // 4. Optional cross-check kernel
+    // 4. Kernel cross-check tùy chọn
     double crosscheck_ms = 0.0;
     if (config.cross_check) {
         CudaEventTimer cc_timer;
@@ -247,14 +246,14 @@ Stage4Output V1_match(
         crosscheck_ms = cc_timer.stopMs();
     }
 
-    // 5. Download results
+    // 5. Tải kết quả về host
     std::vector<DeviceMatch> h_matches(num_a);
     d_matches.copyToHost(h_matches.data(), h_matches.size(), transfer_ms);
     if (out_transfer_ms != nullptr) {
         *out_transfer_ms += transfer_ms;
     }
 
-    // 6. Host compaction in query order (same order V0 pushes matches)
+    // 6. Nén kết quả trên host theo thứ tự truy vấn (cùng thứ tự push của V0)
     auto f_start = std::chrono::high_resolution_clock::now();
     std::vector<Match> matches;
     matches.reserve(num_a);
@@ -276,7 +275,7 @@ Stage4Output V1_match(
         }
     }
 
-    // 7. Optional sort, identical comparator to V0 (same input order -> same tie order)
+    // 7. Sắp xếp tùy chọn, cùng hàm so sánh với V0 (cùng thứ tự đầu vào -> giữ thứ tự khi hòa)
     if (config.sort_by_distance && !matches.empty()) {
         std::sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
             return a.distance < b.distance;
@@ -287,7 +286,7 @@ Stage4Output V1_match(
 
     output.matches = std::move(matches);
     output.timing.hamming_ms = hamming_kernel_ms;
-    output.timing.search_ms = 0.0; // Fused into v1_matching_bruteforce_kernel
+    output.timing.search_ms = 0.0; // Đã gộp vào v1_matching_bruteforce_kernel
     output.timing.filtering_ms = crosscheck_ms + host_filter_ms;
     output.timing.total_ms = output.timing.validation_ms + output.timing.hamming_ms +
                              output.timing.search_ms + output.timing.filtering_ms;

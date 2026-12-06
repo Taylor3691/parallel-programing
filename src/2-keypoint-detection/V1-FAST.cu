@@ -1,6 +1,6 @@
 /**
  * @file V1-FAST.cu
- * @brief Stage 2 V1 (Basic CUDA) FAST-9 corner detection, NMS, and custom Parallel Bitonic Sort Top-K.
+ * @brief Triển khai Stage 2 V1 (Basic CUDA): phát hiện góc FAST-9, lọc cực đại NMS 7x7 và Parallel Bitonic Sort Top-K.
  * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-01
  */
@@ -26,11 +26,11 @@ constexpr int kFastBlockY = 16;
 constexpr int kBitonicBlockSize = 256;
 
 // =========================================================================
-// 1. DEVICE HELPERS & KERNELS (100% CUSTOM CUDA — ZERO THRUST / CUB / NPP)
+// 1. HÀM HỖ TRỢ DEVICE & KERNELS (100% CUDA THUẦN — KHÔNG DÙNG THRUST / CUB / NPP)
 // =========================================================================
 
 /**
- * @brief Checks if >= consecutive_pixels contiguous circle pixels are brighter or darker than threshold.
+ * @brief Kiểm tra có ít nhất consecutive_pixels điểm liên tiếp trên vòng tròn sáng hơn hoặc tối hơn tâm quá threshold.
  */
 __device__ __forceinline__ bool v1_fast_check_continuous_arc(
     const int diffs[16],
@@ -74,7 +74,7 @@ __device__ __forceinline__ bool v1_fast_check_continuous_arc(
 }
 
 /**
- * @brief Computes exact V0 FAST corner response score over all valid bright/dark contiguous arcs.
+ * @brief Tính điểm đáp ứng góc FAST khớp chính xác với V0 trên mọi cung sáng/tối liên tiếp hợp lệ.
  */
 __device__ __forceinline__ float v1_fast_calculate_corner_score(
     const int diffs[16],
@@ -90,7 +90,7 @@ __device__ __forceinline__ float v1_fast_calculate_corner_score(
 
     float max_score = 0.0f;
 
-    // Bright arcs
+    // Cung sáng
     for (int start = 0; start < 16; ++start) {
         bool valid = true;
         float current_score = 0.0f;
@@ -107,7 +107,7 @@ __device__ __forceinline__ float v1_fast_calculate_corner_score(
         }
     }
 
-    // Dark arcs
+    // Cung tối
     for (int start = 0; start < 16; ++start) {
         bool valid = true;
         float current_score = 0.0f;
@@ -128,10 +128,10 @@ __device__ __forceinline__ float v1_fast_calculate_corner_score(
 }
 
 /**
- * @brief Kernel 1: 2D pixel-parallel FAST-9 candidate filter + 16-point circle test + score calculation.
+ * @brief Kernel 1: Lọc ứng viên FAST-9 song song 2D theo pixel + kiểm tra vòng tròn 16 điểm + tính điểm góc.
  *
- * Grid mapping: 1 thread per image pixel (x, y), block = 16x16.
- * Writes 0.0f for border pixels or non-corners, and exact V0 FAST response score for confirmed corners.
+ * Ánh xạ grid: 1 thread/pixel (x, y), block = 16x16.
+ * Ghi 0.0f với điểm biên hoặc không phải góc, và điểm đáp ứng FAST chuẩn V0 với các góc hợp lệ.
  */
 __global__ void v1_fast_score_kernel(
     const std::uint8_t* __restrict__ d_gray,
@@ -149,7 +149,7 @@ __global__ void v1_fast_score_kernel(
 
     const int idx = y * width + x;
 
-    // Safe border for radius-3 circle is [3, width - 4] x [3, height - 4]
+    // Vùng biên an toàn cho vòng tròn bán kính 3 là [3, width - 4] x [3, height - 4]
     if (x < 3 || x >= width - 3 || y < 3 || y >= height - 3) {
         d_scores[idx] = 0.0f;
         return;
@@ -157,7 +157,7 @@ __global__ void v1_fast_score_kernel(
 
     const int center = static_cast<int>(d_gray[idx]);
 
-    // Step 1: Fast 4-point compass filter (pixels 1, 9, 5, 13)
+    // Bước 1: Lọc nhanh 4 điểm hướng chính (pixel 1, 9, 5, 13)
     const int d1  = static_cast<int>(d_gray[(y - 3) * width + x]) - center;
     const int d9  = static_cast<int>(d_gray[(y + 3) * width + x]) - center;
     const int d5  = static_cast<int>(d_gray[y * width + (x + 3)]) - center;
@@ -171,7 +171,7 @@ __global__ void v1_fast_score_kernel(
         return;
     }
 
-    // Step 2: Full 16-point Bresenham circle check (exact V0_FAST_CIRCLE_OFFSETS order)
+    // Bước 2: Kiểm tra đủ vòng tròn Bresenham 16 điểm (đúng thứ tự V0_FAST_CIRCLE_OFFSETS)
     constexpr int kCircleDx[16] = {
         0, 1, 2, 3, 3, 3, 2, 1, 0, -1, -2, -3, -3, -3, -2, -1
     };
@@ -191,15 +191,15 @@ __global__ void v1_fast_score_kernel(
         return;
     }
 
-    // Step 3: Exact V0 FAST response score
+    // Bước 3: Tính điểm đáp ứng FAST chuẩn V0
     d_scores[idx] = v1_fast_calculate_corner_score(diffs, threshold, consecutive_pixels);
 }
 
 /**
- * @brief Kernel 2: 2D pixel-parallel Non-Maximum Suppression (optional) + atomicAdd compaction.
+ * @brief Kernel 2: Lọc cực đại địa phương NMS (tùy chọn) song song 2D + nén mảng bằng atomicAdd.
  *
- * Uses exact V0 tie-breaking rule: when neighborScore == currentScore (> 0),
- * the pixel with smaller row (ny < y) or same row and smaller column (nx < x) wins.
+ * Áp dụng quy tắc hòa chuẩn V0: khi neighborScore == currentScore (> 0),
+ * điểm có hàng nhỏ hơn (ny < y) hoặc cùng hàng và cột nhỏ hơn (nx < x) sẽ thắng.
  */
 __global__ void v1_fast_nms_compact_kernel(
     const float* __restrict__ d_scores,
@@ -259,8 +259,8 @@ __global__ void v1_fast_nms_compact_kernel(
 }
 
 /**
- * @brief Strict total-order comparator for deterministic GPU sorting:
- *        (response DESC, y ASC, x ASC).
+ * @brief Bộ so sánh thứ tự toàn phần nghiêm ngặt cho sắp xếp tất định trên GPU:
+ *        (response giảm dần, y tăng dần, x tăng dần).
  */
 __device__ __forceinline__ bool v1_fast_kp_comes_before(
     const DeviceKeypoint& a,
@@ -276,8 +276,8 @@ __device__ __forceinline__ bool v1_fast_kp_comes_before(
 }
 
 /**
- * @brief Kernel 3: Pads trailing slots [count, padded_n) with sentinel response = -1.0f
- *        so Parallel Bitonic Sort operates on an exact power-of-two length.
+ * @brief Kernel 3: Đệm các vị trí dư [count, padded_n) bằng giá trị sentinel response = -1.0f
+ *        để Parallel Bitonic Sort hoạt động trên độ dài đúng bằng lũy thừa của 2.
  */
 __global__ void v1_fast_pad_keypoints_kernel(
     DeviceKeypoint* __restrict__ d_keypoints,
@@ -291,9 +291,9 @@ __global__ void v1_fast_pad_keypoints_kernel(
 }
 
 /**
- * @brief Kernel 4: One compare-and-swap stage of custom Parallel Bitonic Sort.
+ * @brief Kernel 4: Một bước compare-and-swap của Parallel Bitonic Sort tự cài đặt.
  *
- * Eliminates non-deterministic atomicAdd ordering completely on GPU without Thrust/CUB.
+ * Loại bỏ hoàn toàn thứ tự không tất định của atomicAdd ngay trên GPU mà không dùng Thrust/CUB.
  */
 __global__ void v1_bitonic_sort_step_kernel(
     DeviceKeypoint* __restrict__ d_data,
@@ -322,7 +322,7 @@ __global__ void v1_bitonic_sort_step_kernel(
 }
 
 /**
- * @brief Computes smallest power of two >= n (with overflow guard).
+ * @brief Tính lũy thừa của 2 nhỏ nhất >= n (có kiểm tra tràn số).
  */
 int v1_fast_next_power_of_two(int n) {
     if (n <= 1) {
@@ -341,7 +341,7 @@ int v1_fast_next_power_of_two(int n) {
 } // namespace
 
 // =========================================================================
-// 2. TOP-LEVEL FREE FUNCTIONS: V1_keypoint_detection_FAST
+// 2. HÀM TỰ DO CẤP CAO: V1_keypoint_detection_FAST
 // =========================================================================
 
 Stage2Output V1_keypoint_detection_FAST(
@@ -379,7 +379,7 @@ Stage2Output V1_keypoint_detection_FAST(
     }
     const int total_pixels = static_cast<int>(total_pixels_64);
 
-    // 1. Flatten grayscale image on host and upload to GPU global memory
+    // 1. Trải phẳng ảnh xám trên host và đẩy lên global memory GPU
     const FlatImage flat_gray = flattenGrayImage(gray);
 
     DeviceBuffer<std::uint8_t> d_gray;
@@ -390,7 +390,7 @@ Stage2Output V1_keypoint_detection_FAST(
     DeviceBuffer<int> d_count(1);
     d_count.zero();
 
-    // 2. Kernel 1: FAST-9 4-point filter + 16-point circle test + score map
+    // 2. Kernel 1: Lọc 4 điểm FAST-9 + kiểm tra vòng tròn 16 điểm + bản đồ điểm góc
     const dim3 block2d(kFastBlockX, kFastBlockY);
     const dim3 grid2d(
         static_cast<unsigned int>(cudaDivUp(width, kFastBlockX)),
@@ -411,7 +411,7 @@ Stage2Output V1_keypoint_detection_FAST(
     const double score_ms = score_timer.stopMs();
     timing.score_calculation_time_ms = score_ms;
 
-    // 3. Kernel 2: Optional NMS + atomicAdd compaction
+    // 3. Kernel 2: NMS (tùy chọn) + nén danh sách bằng atomicAdd
     CudaEventTimer nms_timer;
     nms_timer.start();
     v1_fast_nms_compact_kernel<<<grid2d, block2d>>>(
@@ -428,7 +428,7 @@ Stage2Output V1_keypoint_detection_FAST(
     const double nms_ms = nms_timer.stopMs();
     timing.nms_time_ms = nms_ms;
 
-    // 4. Download surviving corner count
+    // 4. Tải số lượng góc giữ lại về host
     int h_count = 0;
     d_count.copyToHost(&h_count, 1, transfer_ms);
     if (h_count < 0) {
@@ -448,7 +448,7 @@ Stage2Output V1_keypoint_detection_FAST(
         return Stage2Output({}, gray, input.getImageId());
     }
 
-    // 5. Kernel 3 & 4: Custom Parallel Bitonic Sort on GPU for 100% deterministic ordering & Top-K
+    // 5. Kernel 3 & 4: Parallel Bitonic Sort trên GPU đảm bảo thứ tự tất định 100% & chọn Top-K
     const int padded_n = v1_fast_next_power_of_two(count);
     DeviceBuffer<DeviceKeypoint> d_sort_overflow;
     DeviceKeypoint* sort_ptr = d_keypoints.data();
@@ -485,7 +485,7 @@ Stage2Output V1_keypoint_detection_FAST(
     const double topk_ms = topk_timer.stopMs();
     timing.topk_selection_time_ms = topk_ms;
 
-    // 6. Download only the Top-K surviving keypoints
+    // 6. Chỉ tải Top-K keypoint giữ lại về host
     const int keep_count = (config.max_keypoints > 0 && count > config.max_keypoints)
         ? config.max_keypoints
         : count;
@@ -497,7 +497,7 @@ Stage2Output V1_keypoint_detection_FAST(
         d_keypoints.copyToHost(h_keypoints.data(), static_cast<std::size_t>(keep_count), transfer_ms);
     }
 
-    // 7. Repack into Stage2Output Keypoint structs (identical metadata fields to V0)
+    // 7. Đóng gói lại thành vector Keypoint cho Stage2Output (đúng các trường metadata như V0)
     std::vector<Keypoint> result_keypoints;
     result_keypoints.reserve(static_cast<std::size_t>(keep_count));
     for (int i = 0; i < keep_count; ++i) {
@@ -505,9 +505,9 @@ Stage2Output V1_keypoint_detection_FAST(
             h_keypoints[static_cast<std::size_t>(i)].x,
             h_keypoints[static_cast<std::size_t>(i)].y,
             h_keypoints[static_cast<std::size_t>(i)].response,
-            7.0f,  // Size (diameter)
-            -1.0f, // Angle
-            0      // Octave
+            7.0f,  // Kích thước (đường kính)
+            -1.0f, // Góc hướng
+            0      // Tầng octave
         );
     }
 
@@ -535,7 +535,7 @@ Stage2Output V1_keypoint_detection_FAST(
 }
 
 // =========================================================================
-// 3. SERVICE CONTROLLER IMPLEMENTATION (V1FASTController)
+// 3. TRIỂN KHAI SERVICE CONTROLLER (V1FASTController)
 // =========================================================================
 
 V1FASTController::V1FASTController()

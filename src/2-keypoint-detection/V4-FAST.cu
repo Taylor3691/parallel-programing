@@ -1,11 +1,11 @@
 /**
  * @file V4-FAST.cu
- * @brief Stage 2 V4 implementation:
- *        - FAST-9 score kernel with Shared-Memory Tile + 3-px halo (22x22)
- *        - 7x7 Non-Maximum Suppression & atomic compaction
- *        - 1-Bit GPU Radix Sort using Counting Sort (bit 0/1) & `noOneBefore`
- *          computed via Brent-Kung Parallel Scan (HW4.cu style, stream-safe multi-level
- *          d_block_sums hierarchy, no Thrust/CUB/NPP, 100% bit-exact with V0/V1/V2/V3).
+ * @brief Triển khai Stage 2 V4 (Tối ưu thuật toán & Shared Memory):
+ *        - Kernel tính điểm FAST-9 dùng Shared-Memory Tile 22x22 (kèm halo 3 px)
+ *        - Lọc cực đại địa phương NMS 7x7 & nén danh sách bằng atomicAdd
+ *        - Sắp xếp Top-K bằng 1-Bit GPU Radix Sort (Counting Sort 0/1 + mảng noOneBefore
+ *          tính qua Brent-Kung Parallel Scan 512 phần tử, an toàn 2 streams, không dùng Thrust/CUB,
+ *          khớp bit-exact 100% với V0–V3).
  * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
@@ -27,9 +27,7 @@ constexpr int kV4FastTileH = kV4FastBlockY + 2 * kV4FastRadius; // 22
 constexpr int kV4RadixBlockSize = 256;
 constexpr int kV4RadixElemsPerBlock = kV4RadixBlockSize * 2; // 512
 
-/**
- * @brief Checks whether a brighter or darker contiguous 9-pixel arc exists around the circle.
- */
+// Kiểm tra tồn tại cung liên tiếp >= consecutive_pixels điểm sáng hơn hoặc tối hơn tâm trên vòng tròn 16 điểm.
 __device__ __forceinline__ bool v4_fast_check_continuous_arc(
     const int diffs[16],
     int threshold,
@@ -71,6 +69,7 @@ __device__ __forceinline__ bool v4_fast_check_continuous_arc(
     return false;
 }
 
+// Tính điểm góc FAST (corner score) bằng tổng độ lệch tuyệt đối so với tâm của các điểm vượt ngưỡng.
 __device__ __forceinline__ float v4_fast_calculate_corner_score(
     const int diffs[16],
     int threshold,
@@ -120,6 +119,8 @@ __device__ __forceinline__ float v4_fast_calculate_corner_score(
     return max_score;
 }
 
+// Kernel tính điểm FAST-9 dùng Shared Memory tile 22x22 (block 16x16 + halo 3 px) đọc qua __ldg(),
+// áp dụng kiểm tra nhanh 4 điểm trước khi xét đủ vòng tròn 16 điểm.
 __global__ void v4_fast_score_smem_kernel(
     const std::uint8_t* __restrict__ d_gray,
     int width,
@@ -136,7 +137,7 @@ __global__ void v4_fast_score_smem_kernel(
     const int tile_x0 = blockIdx.x * kV4FastBlockX - kV4FastRadius;
     const int tile_y0 = blockIdx.y * kV4FastBlockY - kV4FastRadius;
 
-    // Coalesced load of 22x22 tile (16x16 block + 3px halo on all 4 sides)
+    // Nạp coalesced tile 22x22 vào SMEM (block 16x16 + halo 3 px ở cả 4 cạnh)
     for (int i = tid; i < kV4FastTileH * kV4FastTileW; i += kV4FastBlockX * kV4FastBlockY) {
         const int sy = i / kV4FastTileW;
         const int sx = i - sy * kV4FastTileW;
@@ -197,6 +198,7 @@ __global__ void v4_fast_score_smem_kernel(
     d_scores[idx] = v4_fast_calculate_corner_score(diffs, threshold, consecutive_pixels);
 }
 
+// Kernel lọc cực đại địa phương NMS 7x7 và nén các keypoint vượt cực đại vào mảng phẳng bằng atomicAdd.
 __global__ void v4_fast_nms_compact_kernel(
     const float* __restrict__ d_scores,
     int width,
@@ -255,7 +257,7 @@ __global__ void v4_fast_nms_compact_kernel(
 }
 
 // =========================================================================
-// 1-BIT RADIX SORT KERNELS (Counting Sort bit 0/1 + Brent-Kung Scan, HW4 style)
+// KERNEL 1-BIT RADIX SORT (Counting Sort bit 0/1 + Brent-Kung Scan)
 // Luồng xử lý:
 //   1. Pack (score, y, x) -> uint64_t (đảo score để sort giảm dần, giữ thứ tự y->x)
 //   2. Tách từng bit + Brent-Kung scan trong từng block 512 phần tử -> local noOneBefore & block_sums
@@ -264,6 +266,7 @@ __global__ void v4_fast_nms_compact_kernel(
 //   5. Unpack Top-K uint64_t -> DeviceKeypoint
 // =========================================================================
 
+// Đóng gói khóa 64-bit: (inv_score << (x_bits + y_bits)) | (y << x_bits) | x để sắp giảm dần theo score, hòa theo (y, x).
 __global__ void v4_radix_pack_keys_kernel(
     const DeviceKeypoint* __restrict__ d_keypoints,
     std::uint64_t* __restrict__ d_keys,
@@ -295,6 +298,7 @@ __global__ void v4_radix_pack_keys_kernel(
  *        Sau khi chạy xong, s_data[i] chứa tổng tiền tố bao gồm cả phần tử i,
  *        và out_block_sum chứa tổng của cả block 512 phần tử.
  */
+// Thuật toán Brent-Kung Work-Efficient Inclusive Scan trong Shared Memory cho 512 phần tử (2 phần tử/thread).
 __device__ __forceinline__ void v4_brent_kung_inclusive_scan_512(
     int* s_data,
     int tid,
@@ -327,6 +331,7 @@ __device__ __forceinline__ void v4_brent_kung_inclusive_scan_512(
  * @brief Tách bit `bit` của mỗi khóa 64-bit và chạy Brent-Kung scan trong từng block 512 phần tử
  *        để tính local `noOneBefore[i]` và tổng số bit 1 của block `d_block_sums[blockIdx.x]`.
  */
+// Quét tiền tố (exclusive scan) số bit 1 trong từng block 512 phần tử để tính noOneBefore cục bộ và xuất tổng block.
 __global__ void v4_radix_bit_scan_block_kernel(
     const std::uint64_t* __restrict__ d_keys,
     int* __restrict__ d_noOneBefore,
@@ -364,6 +369,7 @@ __global__ void v4_radix_bit_scan_block_kernel(
  * @brief Brent-Kung exclusive scan tại chỗ trên mảng tổng các block (`d_block_sums` / `d_super_sums`).
  *        Thay cho spin-wait global trong HW4.cu để chạy an toàn trên 2 CUDA streams đồng thời.
  */
+// Quét tiền tố mảng tổng block (d_block_sums) để thu offset toàn cục cho từng block và tổng số bit 1.
 __global__ void v4_radix_scan_sums_kernel(
     int* __restrict__ d_sums,
     int* __restrict__ d_next_sums,
@@ -393,6 +399,7 @@ __global__ void v4_radix_scan_sums_kernel(
     }
 }
 
+// Cộng offset tầng super-block vào mảng d_block_sums khi số lượng block vượt quá 512.
 __global__ void v4_radix_add_super_offsets_kernel(
     int* __restrict__ d_block_sums,
     const int* __restrict__ d_super_sums,
@@ -405,7 +412,7 @@ __global__ void v4_radix_add_super_offsets_kernel(
 }
 
 /**
- * @brief 1-bit Counting Sort scatter step:
+ * @brief Bước phân tán (scatter) 1-bit Counting Sort:
  *        noOneBefore(i) = local_noOneBefore(i) + block_offset
  *        nZerosTotal    = n - totalOnes
  *        nZerosBefore   = i - noOneBefore
@@ -438,6 +445,7 @@ __global__ void v4_radix_scatter_bit_kernel(
     d_keys_out[dst] = key;
 }
 
+// Giải nén Top-K khóa 64-bit đã sắp xếp trở lại mảng DeviceKeypoint đầu ra.
 __global__ void v4_radix_unpack_keypoints_kernel(
     const std::uint64_t* __restrict__ d_keys,
     DeviceKeypoint* __restrict__ d_keypoints,
@@ -479,6 +487,7 @@ int v4_bit_width(int max_val) {
 
 } // namespace
 
+// Launcher Stage 2 V4 bất đồng bộ trên stream: FAST-9 SMEM -> NMS compaction -> 1-Bit Scan Radix Sort -> Top-K unpack.
 void V4_stage2_detect_launch(
     V2BranchWorkspace& br,
     int width,

@@ -1,6 +1,6 @@
 /**
  * @file V1-homography.hpp
- * @brief Header declarations for Stage 5 V1 (Basic CUDA) RANSAC 4-Point Normalized DLT homography estimation.
+ * @brief Khai báo giao diện Stage 5 V1 (Basic CUDA): ước lượng Homography bằng RANSAC + 4-Point Normalized DLT.
  * @authors Lê Đức Thành (23120165)
  * @date 2026-11-30
  */

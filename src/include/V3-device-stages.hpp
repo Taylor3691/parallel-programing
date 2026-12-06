@@ -1,11 +1,13 @@
 /**
  * @file V3-device-stages.hpp
- * @brief Prototype declarations for V3 optimized device-resident CUDA stage launchers.
- * @authors Nguyễn Tấn Hùng (23122007), Lê Đức Thành (23120165), Hoàng Minh Trung (23122014)
- * @date 2026-12-04
- *
- * Each stage owns one clearly separated section below ("Stage N") so that the per-stage branches
- * can be concatenated without conflicts.
+ * @brief Khai báo các hàm launcher CUDA tối ưu phân cấp bộ nhớ (V3) chạy trực tiếp trên VRAM.
+ * @authors Nguyễn Tấn Hùng (23122007), Lê Đức Thành (23120165), Hoàng Minh Trung (23122014), Hoàng Ngọc (23120146)
+ * @date 2026-12-05
+ * @history
+ *   - 2026-12-02 | Nguyễn Tấn Hùng (23122007): Thêm launcher Stage 1 V3 (fused gray+blur-H SMEM halo + `__constant__`).
+ *   - 2026-12-03 | Lê Đức Thành (23120165): Thêm launcher Stage 3 V3 (`__constant__`, `__ldg()`, `uint4`).
+ *   - 2026-12-04 | Hoàng Minh Trung (23122014): Thêm launcher Stage 4 V3 (SMEM tiled Hamming) và Stage 6 V3 (Analytical A + transposed DT + fused blend).
+ *   - 2026-12-05 | Hoàng Ngọc (23120146): Sửa lỗi biên dịch tích hợp V3.
  */
 
 #pragma once

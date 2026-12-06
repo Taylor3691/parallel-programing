@@ -1,6 +1,6 @@
 /**
  * @file V0-BRIEF-algorithm.cpp
- * @brief BRIEF-256 pattern generation, border checking, and binary descriptor computation.
+ * @brief Sinh mẫu cặp điểm BRIEF-256, kiểm tra biên và tính toán descriptor nhị phân.
  * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
  * @date 2026-10-24
  */
@@ -19,13 +19,13 @@ namespace {
         explicit DeterministicRNG(uint32_t seed) : state(seed == 0 ? 0x42524945u : seed) {}
 
         uint32_t next() {
-            // Linear Congruential Generator (Knuth/Numerical Recipes parameters)
+            // Bộ sinh số giả ngẫu nhiên tuyến tính LCG (tham số Knuth / Numerical Recipes)
             state = state * 1664525u + 1013904223u;
             return state;
         }
 
-        // Irwin-Hall n=4: sum of 4 uniform variables centered at 0 in [-radius, radius]
-        // Approximates Gaussian G II distribution smoothly and portably.
+        // Phân phối Irwin-Hall n=4: tổng 4 biến đều quy về tâm 0 trong [-radius, radius]
+        // Xấp xỉ mượt phân phối Gaussian G II và đảm bảo tái lập giữa các nền tảng.
         int sampleOffset(int radius) {
             if (radius <= 0) return 0;
             uint32_t span = static_cast<uint32_t>(2 * radius + 1);
@@ -51,7 +51,7 @@ BriefPattern V0__description_generate_pattern(const BriefConfig& config) {
         BriefPoint p1{ rng.sampleOffset(config.patch_radius), rng.sampleOffset(config.patch_radius) };
         BriefPoint p2{ rng.sampleOffset(config.patch_radius), rng.sampleOffset(config.patch_radius) };
 
-        // Ensure distinct test coordinates
+        // Đảm bảo hai điểm kiểm tra không trùng tọa độ
         while (p1.x == p2.x && p1.y == p2.y) {
             p2.x = rng.sampleOffset(config.patch_radius);
             p2.y = rng.sampleOffset(config.patch_radius);
@@ -173,14 +173,14 @@ Stage3Output V0__description_BRIEF(
     auto algo_start = std::chrono::high_resolution_clock::now();
     double border_ms_acc = 0.0;
     double desc_ms_acc = 0.0;
-    // Generate pattern
+    // Sinh mẫu cặp điểm kiểm tra
     BriefPattern pattern;
     auto p_start = std::chrono::high_resolution_clock::now();
     pattern = V0__description_generate_pattern(config);
     auto p_end = std::chrono::high_resolution_clock::now();
     output.timing.pattern_ms = std::chrono::duration<double, std::milli>(p_end - p_start).count();
 
-    // Iterate keypoints with coordinate transformation
+    // Duyệt từng keypoint kèm biến đổi tọa độ
     output.descriptors.reserve(input.keypoints.size());
     for (const auto& kp : input.keypoints) {
         if (!std::isfinite(kp.x) || !std::isfinite(kp.y)) {
@@ -188,7 +188,7 @@ Stage3Output V0__description_BRIEF(
             continue;
         }
 
-        // Transform pairs and verify borders
+        // Biến đổi các cặp điểm và kiểm tra biên ảnh
         std::vector<BriefSamplePair> transformed_samples;
         transformed_samples.reserve(pattern.tests.size());
         bool valid_border = true;
@@ -212,7 +212,7 @@ Stage3Output V0__description_BRIEF(
             continue;
         }
 
-        // Sample pixels and pack bits from transformed samples
+        // Lấy mẫu cường độ pixel và đóng gói bit từ các cặp đã biến đổi
         BriefDescriptor d{};
         auto d_start = std::chrono::high_resolution_clock::now();
         for (std::size_t i = 0; i < transformed_samples.size(); ++i) {

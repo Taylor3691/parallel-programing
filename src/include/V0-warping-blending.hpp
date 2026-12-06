@@ -1,8 +1,11 @@
 /**
  * @file V0-warping-blending.hpp
- * @brief Header declarations for Stage 6 Warping & Blending and WarpingBlendingConfig.
- * @authors Hoàng Minh Trung (23122014)
- * @date 2026-10-25
+ * @brief Khai báo giao diện Stage 6 (V0 CPU): biến đổi phối cảnh ngược (Inverse Warping) và Feather Blending.
+ * @authors Hoàng Minh Trung (23122014), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ * @history
+ *   - 2026-10-25 | Hoàng Minh Trung (23122014): Khởi tạo giao diện Stage 6 V0 Warping & Feather Blending.
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata tác giả và mô tả đầu file.
  */
 
 #pragma once

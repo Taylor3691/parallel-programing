@@ -1,14 +1,9 @@
 /**
  * @file V3-matching.cu
- * @brief Stage 4 V3 (optimized CUDA): shared-memory tiled brute-force Hamming matching.
+ * @brief Triển khai Stage 4 V3 (Tối ưu CUDA): so khớp Hamming dùng Shared-Memory Tiling (tile B 256 descriptor),
+ *        nạp vector uint4 và tính khoảng cách bằng 4 lệnh 64-bit __popcll (khớp bit-exact 100% với V1/V2).
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-12-04
- *
- * Isolation note: only the memory access pattern of the Hamming search changes versus V2.
- * Descriptors are loaded once per thread block into shared memory (tiling) and distances use
- * 64-bit __popcll. The decision rules (strict '<' tie rule with increasing index, distance
- * threshold, Lowe ratio test, cross-check, order-preserving compaction) are identical to V1/V2,
- * so the output is bit-exact.
  */
 
 #include "V3-device-stages.hpp"
@@ -25,29 +20,29 @@
 
 namespace {
 
-constexpr int kV3MatchBlock = 256;     // threads per block (1 thread = 1 query descriptor)
-constexpr int kV3MatchTileB = 256;     // descriptors staged in shared memory per tile
-constexpr int kV3InfDistance = 999999; // same "infinity" sentinel as V0/V1/V2
+constexpr int kV3MatchBlock = 256;     // số thread mỗi block (1 thread = 1 descriptor truy vấn)
+constexpr int kV3MatchTileB = 256;     // số descriptor nạp vào SMEM mỗi tile
+constexpr int kV3InfDistance = 999999; // giá trị khởi tạo "vô cực" giống V0/V1/V2
 
-// One thread loads exactly one descriptor of the tile, so tile size must equal block size.
+// Mỗi thread nạp đúng 1 descriptor của tile, nên kích thước tile phải bằng kích thước block.
 static_assert(kV3MatchTileB == kV3MatchBlock, "tile loading assumes one descriptor per thread");
 
-// A descriptor is 8 x uint32 = 32 bytes. The tile loader reads it as 2 x uint4 (16 bytes each),
-// which is only valid if the struct has exactly this size and no padding.
+// Mỗi descriptor gồm 8 x uint32 = 32 byte. Bộ nạp tile đọc theo dạng 2 x uint4 (mỗi cái 16 byte),
+// nên struct bắt buộc phải có đúng kích thước này và không có padding.
 static_assert(sizeof(DeviceDescriptor) == 32, "DeviceDescriptor must be exactly 32 bytes (2 x uint4)");
 
 /**
- * @brief Packs two consecutive 32-bit descriptor words into one 64-bit word (low word first).
+ * @brief Gộp hai từ descriptor 32-bit liên tiếp thành một từ 64-bit (từ thấp đứng trước).
  *
- * Used for BOTH the query (read from global memory) and the tile (read from shared memory), so
- * the XOR of the two always compares matching bits. Hamming distance is just the total bit
- * count, so 4 x __popcll gives exactly the same value as 8 x __popc.
+ * Dùng cho CẢ truy vấn (đọc từ global memory) lẫn tile (đọc từ SMEM) nên phép XOR luôn so khớp
+ * đúng cặp bit tương ứng. Khoảng cách Hamming chỉ là tổng số bit khác nhau, nên 4 x __popcll
+ * cho kết quả bit-exact với 8 x __popc.
  */
 __device__ __forceinline__ std::uint64_t v3_pack_words(std::uint32_t lo, std::uint32_t hi) {
     return (static_cast<std::uint64_t>(hi) << 32) | static_cast<std::uint64_t>(lo);
 }
 
-/// @brief Packs a descriptor read from global memory (words[0..7]) into 4 x uint64.
+/// @brief Đóng gói descriptor đọc từ global memory (words[0..7]) thành 4 x uint64.
 __device__ __forceinline__ void v3_pack_descriptor(const DeviceDescriptor& d, std::uint64_t (&q)[4]) {
 #pragma unroll
     for (int w = 0; w < 4; ++w) {
@@ -55,7 +50,7 @@ __device__ __forceinline__ void v3_pack_descriptor(const DeviceDescriptor& d, st
     }
 }
 
-/// @brief Packs a descriptor held in shared memory as 2 x uint4 into 4 x uint64 (same word order).
+/// @brief Đóng gói descriptor lưu trong SMEM dạng 2 x uint4 thành 4 x uint64 (giữ đúng thứ tự từ).
 __device__ __forceinline__ void v3_pack_tile_entry(const uint4 (&s)[2], std::uint64_t (&c)[4]) {
     c[0] = v3_pack_words(s[0].x, s[0].y);
     c[1] = v3_pack_words(s[0].z, s[0].w);
@@ -63,7 +58,7 @@ __device__ __forceinline__ void v3_pack_tile_entry(const uint4 (&s)[2], std::uin
     c[3] = v3_pack_words(s[1].z, s[1].w);
 }
 
-/// @brief Hamming distance between two packed 256-bit descriptors: 4 x (XOR + 64-bit popcount).
+/// @brief Khoảng cách Hamming giữa hai descriptor 256-bit đã đóng gói: 4 x (XOR + __popcll).
 __device__ __forceinline__ int v3_hamming(const std::uint64_t (&q)[4], const std::uint64_t (&c)[4]) {
     int d = 0;
 #pragma unroll
@@ -74,12 +69,11 @@ __device__ __forceinline__ int v3_hamming(const std::uint64_t (&q)[4], const std
 }
 
 /**
- * @brief Copies one descriptor of the current tile from global to shared memory (1 thread = 1 entry).
+ * @brief Nạp một descriptor của tile hiện tại từ global memory vào SMEM (1 thread = 1 phần tử).
  *
- * Why the uint4 cast is safe: (1) cudaMalloc returns at least 256-byte aligned memory and
- * sizeof(DeviceDescriptor) == 32 (static_assert above), so every descriptor starts on a 16-byte
- * boundary; (2) a descriptor is exactly two uint4, so we never read past its end.
- * Two 16-byte loads replace eight 4-byte loads.
+ * Lý do ép kiểu uint4 an toàn: (1) cudaMalloc căn lề tối thiểu 256 byte và sizeof(DeviceDescriptor) == 32
+ * (đã static_assert ở trên), nên mọi descriptor đều bắt đầu tại biên 16 byte; (2) mỗi descriptor có kích thước
+ * đúng bằng 2 x uint4 nên không đọc tràn biên. Hai lệnh đọc 16 byte thay thế cho tám lệnh đọc 4 byte.
  */
 __device__ __forceinline__ void v3_load_tile_entry(
     const DeviceDescriptor* __restrict__ d_src,
@@ -92,24 +86,20 @@ __device__ __forceinline__ void v3_load_tile_entry(
 }
 
 /**
- * @brief Tiled brute-force matching kernel (1 thread per query descriptor of A).
+ * @brief Kernel so khớp vét cạn dùng SMEM tiling (1 thread cho mỗi descriptor truy vấn của A).
  *
- * Why tiling helps: in V2 every thread streams ALL descriptors of B from global memory, so the
- * every warp re-reads all of B (8 x 4-byte loads per candidate, broadcast inside the warp), i.e.
- * B is requested 8 times per 256-thread block. Here the 256 threads of a
- * block cooperate: each loads ONE candidate of the tile (2 x 16-byte loads) into shared memory,
- * then all 256 threads scan the tile from shared memory. Every thread reads the same entry k at
- * the same time, so shared memory serves it as a single broadcast (no bank conflicts) and the
- * global traffic per block drops to one coalesced pass over B.
+ * Lợi ích của tiling: ở V2 mỗi thread tự đọc toàn bộ B từ global memory nên mỗi warp phải đọc lại
+ * cả tập B (8 lệnh 4 byte mỗi ứng viên, broadcast trong warp), tức B bị yêu cầu 8 lần trên mỗi block 256 thread.
+ * Ở đây 256 thread phối hợp nạp: mỗi thread nạp MỘT ứng viên của tile (2 lệnh uint4 16 byte) vào SMEM,
+ * rồi cả 256 thread cùng quét tile từ SMEM. Mọi thread đọc cùng phần tử k tại cùng thời điểm nên SMEM
+ * phục vụ bằng một lần broadcast (không bank conflict), giảm lưu lượng global memory xuống còn một lượt đọc coalesced qua B.
  *
- * Why there is NO early return: __syncthreads() must be reached by all non-exited threads of the
- * block. The last block has threads with i >= num_a; an early return before the barrier makes it
- * undefined behaviour (it can hang or silently break the tile synchronisation). So out-of-range threads still
- * help load the tiles and pass both barriers; only the distance loop and the final write are
- * guarded by `active`.
+ * Lý do KHÔNG return sớm: mọi thread chưa thoát trong block đều phải đi qua __syncthreads().
+ * Block cuối có các thread với i >= num_a; return sớm trước barrier sẽ gây undefined behaviour
+ * (có thể treo hoặc làm sai đồng bộ tile). Vì vậy thread ngoài biên vẫn tham gia nạp tile và qua cả hai barrier;
+ * chỉ vòng lặp tính khoảng cách và bước ghi kết quả cuối cùng được bảo vệ bởi cờ `active`.
  *
- * Candidates are visited in increasing j with a strict '<', so the lowest index wins ties,
- * exactly like V0/V1/V2.
+ * Duyệt ứng viên theo chiều tăng của j với phép so sánh '<' chặt nên chỉ số nhỏ hơn thắng khi hòa, khớp V0/V1/V2.
  */
 __global__ void v3_matching_tiled_kernel(
     const DeviceDescriptor* __restrict__ d_a,
@@ -126,7 +116,7 @@ __global__ void v3_matching_tiled_kernel(
     const int i = blockIdx.x * blockDim.x + tid;
     const bool active = (i < num_a);
 
-    // Query descriptor A[i] stays in registers (4 x uint64) for the whole scan.
+    // Giữ descriptor truy vấn A[i] trong thanh ghi (4 x uint64) suốt vòng quét.
     std::uint64_t qa[4] = {0u, 0u, 0u, 0u};
     if (active) {
         v3_pack_descriptor(d_a[i], qa);
@@ -139,11 +129,11 @@ __global__ void v3_matching_tiled_kernel(
     for (int tile_start = 0; tile_start < num_b; tile_start += kV3MatchTileB) {
         const int tile_count = min(kV3MatchTileB, num_b - tile_start);
 
-        // Cooperative load: thread tid fetches candidate tile_start + tid (if it exists).
+        // Nạp phối hợp: thread tid nạp ứng viên tile_start + tid (nếu tồn tại).
         if (tid < tile_count) {
             v3_load_tile_entry(d_b, tile_start + tid, s_descB[tid]);
         }
-        __syncthreads(); // tile fully loaded before anyone reads it
+        __syncthreads(); // Đảm bảo nạp xong toàn bộ tile trước khi bất kỳ thread nào đọc
 
         if (active) {
             for (int k = 0; k < tile_count; ++k) {
@@ -151,7 +141,7 @@ __global__ void v3_matching_tiled_kernel(
                 v3_pack_tile_entry(s_descB[k], qb);
                 const int d = v3_hamming(qa, qb);
                 const int j = tile_start + k;
-                // Same update rule as V0/V1/V2 (strict '<', j increasing).
+                // Quy tắc cập nhật giống V0/V1/V2 (dùng '<' chặt, j tăng dần).
                 if (d < best_distance) {
                     second_distance = best_distance;
                     best_distance = d;
@@ -161,14 +151,14 @@ __global__ void v3_matching_tiled_kernel(
                 }
             }
         }
-        __syncthreads(); // everyone done reading before the next tile overwrites shared memory
+        __syncthreads(); // Đảm bảo mọi thread đã đọc xong trước khi tile kế tiếp ghi đè SMEM
     }
 
     if (!active) {
-        return; // safe here: no barrier follows
+        return; // An toàn ở đây: không còn barrier nào phía sau
     }
 
-    // Absolute distance threshold + Lowe ratio test (copied verbatim from V2).
+    // Ngưỡng khoảng cách tuyệt đối + Lowe's Ratio Test (giữ nguyên logic V2).
     bool pass = (best_distance <= max_hamming_distance);
     if (pass && num_b > 1) {
         if (second_distance <= 0) {
@@ -196,12 +186,12 @@ __global__ void v3_matching_tiled_kernel(
 }
 
 /**
- * @brief Tiled mutual-nearest-neighbour check (1 thread per query descriptor of A).
+ * @brief Kiểm tra láng giềng gần nhất hai chiều dùng SMEM tiling (1 thread cho mỗi descriptor của A).
  *
- * For every still-valid match (i -> j) the thread looks for the nearest neighbour of B[j] among
- * all descriptors of A. Here the tiles come from A. Same barrier rule as the main kernel: every
- * thread (valid or not, in range or not) loads tiles and passes all barriers; only the compute
- * and the final write are conditional. First minimum index wins (strict '<', k increasing).
+ * Với mỗi cặp khớp còn hợp lệ (i -> j), thread tìm láng giềng gần nhất của B[j] trong toàn bộ tập A
+ * (các tile lúc này lấy từ A). Áp dụng cùng quy tắc barrier như kernel chính: mọi thread (kể cả không
+ * hợp lệ hoặc ngoài biên) đều tham gia nạp tile và đi qua barrier; chỉ phần tính toán và ghi kết quả
+ * mới có điều kiện. Chỉ số nhỏ nhất đầu tiên thắng khi hòa (dùng '<' chặt, k tăng dần).
  */
 __global__ void v3_matching_crosscheck_kernel(
     const DeviceDescriptor* __restrict__ d_a,
@@ -214,11 +204,11 @@ __global__ void v3_matching_crosscheck_kernel(
     const int tid = threadIdx.x;
     const int i = blockIdx.x * blockDim.x + tid;
 
-    // Only threads that own a still-valid match have work to do (decided once, before the loop).
+    // Chỉ những thread sở hữu cặp khớp còn hợp lệ mới cần tính toán (xác định một lần trước vòng lặp).
     const bool active = (i < num_a) && (d_matches[i].valid != 0);
 
-    // Whole block has nothing to check -> skip the tile loop. __syncthreads_or returns the same
-    // value to every thread, so all threads leave together and no barrier is left half-reached.
+    // Nếu cả block không có gì để kiểm tra -> bỏ qua vòng lặp tile. __syncthreads_or trả về cùng
+    // giá trị cho mọi thread nên cả block thoát đồng bộ, không bỏ sót barrier.
     if (__syncthreads_or(active) == 0) {
         return;
     }
@@ -259,9 +249,9 @@ __global__ void v3_matching_crosscheck_kernel(
 }
 
 /**
- * @brief Order-preserving compaction of valid matches (single block, chunked inclusive scan).
+ * @brief Nén các cặp khớp hợp lệ có bảo toàn thứ tự (1 block, inclusive scan theo từng chunk).
  *
- * Copied from V2: not the bottleneck, kept simple. Output order follows index_a.
+ * Giữ nguyên từ V2: không phải điểm nghẽn nên giữ đơn giản. Thứ tự đầu ra theo index_a.
  */
 __global__ void v3_compact_matches_kernel(
     const DeviceMatch* __restrict__ d_matches_in,
@@ -314,7 +304,7 @@ __global__ void v3_compact_matches_kernel(
 static_assert(BriefDescriptor::kWordCount == 8,
               "DeviceDescriptor::words and the V3 kernels hardcode 8 words (256 bits)");
 
-/// @brief Copies BRIEF descriptors into the flat DeviceDescriptor layout (same as V1).
+/// @brief Chuyển đổi BRIEF descriptor sang bố cục phẳng DeviceDescriptor (giống V1).
 std::vector<DeviceDescriptor> v3_matching_to_device_descriptors(const std::vector<DescribedKeypoint>& src) {
     std::vector<DeviceDescriptor> out(src.size());
     for (std::size_t i = 0; i < src.size(); ++i) {
@@ -325,7 +315,7 @@ std::vector<DeviceDescriptor> v3_matching_to_device_descriptors(const std::vecto
     return out;
 }
 
-/// @brief Flattens both descriptor sets and uploads them into the workspace (async on streamA; callers keep h_a / h_b alive until synced).
+/// @brief Trải phẳng cả hai tập descriptor và nạp bất đồng bộ lên workspace qua streamA (bên gọi giữ h_a / h_b đến khi sync).
 void v3_matching_upload(GpuPipelineWorkspace& ws, const Stage4Input& input,
                         std::vector<DeviceDescriptor>& h_a, std::vector<DeviceDescriptor>& h_b) {
     h_a = v3_matching_to_device_descriptors(input.descriptors_a);
@@ -390,7 +380,7 @@ void V3_stage4_launch(
     CUDA_CHECK_LAST_KERNEL();
     ev_filter_gpu.recordStop(stream);
 
-    // Same async D2H batch as V2: 4-byte count + compact matches (num_a entries), then one event.
+    // Gộp D2H bất đồng bộ giống V2: đếm 4 byte + mảng match đã nén (num_a phần tử), rồi ghi 1 event.
     ev_d2h.recordStart(stream);
     ws.d_match_count.copyToHostAsync(ws.h_match_count.data(), 1, stream);
     ws.d_compact_matches.copyToHostAsync(ws.h_compact_matches.data(), static_cast<std::size_t>(num_a), stream);
@@ -403,7 +393,7 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
     output.query_count = input.descriptors_a.size();
     output.candidate_count = input.descriptors_b.size();
 
-    // Validation: same behaviour as V1/V0 (empty input -> no matches, no rejections).
+    // Kiểm tra đầu vào: giống V1/V0 (đầu vào rỗng -> không có cặp khớp, không có cặp bị loại).
     const auto val_start = std::chrono::high_resolution_clock::now();
     const bool is_empty = input.empty();
     const auto val_end = std::chrono::high_resolution_clock::now();
@@ -416,7 +406,7 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
 
     const std::size_t num_a = input.descriptors_a.size();
     const std::size_t num_b = input.descriptors_b.size();
-    // Tile loops advance tile_start by 256 in int, so keep counts below INT_MAX - 256.
+    // Vòng lặp tile tăng tile_start thêm 256 theo kiểu int, nên giới hạn số lượng nhỏ hơn INT_MAX - 256.
     constexpr std::size_t kMaxCount = static_cast<std::size_t>(INT_MAX - kV3MatchTileB);
     if (num_a > kMaxCount || num_b > kMaxCount) {
         throw std::length_error("V3_test_stage4_standalone: descriptor count exceeds INT_MAX - 256");
@@ -431,7 +421,7 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
         ws, static_cast<int>(num_a), static_cast<int>(num_b), cfg, ws.streamA,
         ws.events.s4_hamming, ws.events.s4_filter_gpu, ws.events.s4_d2h, ws.events.sync_s4_matches
     );
-    ws.events.sync_s4_matches.syncHost(); // also guarantees h_a / h_b uploads are finished
+    ws.events.sync_s4_matches.syncHost(); // đồng thời đảm bảo quá trình upload h_a / h_b đã hoàn tất
 
     const auto f_start = std::chrono::high_resolution_clock::now();
     const std::size_t count = static_cast<std::size_t>(
@@ -449,7 +439,7 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
     }
     output.rejected_count = num_a - count;
 
-    // Identical comparator to V0/V1 on the same input order -> same tie order.
+    // Cùng hàm so sánh với V0/V1 trên cùng thứ tự đầu vào -> giữ nguyên thứ tự khi hòa.
     if (cfg.sort_by_distance && !matches.empty()) {
         std::sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
             return a.distance < b.distance;
@@ -460,7 +450,7 @@ Stage4Output V3_test_stage4_standalone(const Stage4Input& input, const MatchingC
 
     output.matches = std::move(matches);
     output.timing.hamming_ms = ws.events.s4_hamming.elapsedMs();
-    output.timing.search_ms = 0.0; // fused into the tiled kernel
+    output.timing.search_ms = 0.0; // đã gộp vào kernel tiled
     output.timing.filtering_ms = ws.events.s4_filter_gpu.elapsedMs() + host_filter_ms;
     output.timing.total_ms = output.timing.validation_ms + output.timing.hamming_ms +
                              output.timing.search_ms + output.timing.filtering_ms;
@@ -479,7 +469,7 @@ V3Stage4BenchMetrics V3_bench_stage4_v2_vs_v3(
     }
     const std::size_t num_a = input.descriptors_a.size();
     const std::size_t num_b = input.descriptors_b.size();
-    // Tile loops advance tile_start by 256 in int, so keep counts below INT_MAX - 256.
+    // Vòng lặp tile tăng tile_start thêm 256 theo kiểu int, nên giới hạn số lượng nhỏ hơn INT_MAX - 256.
     constexpr std::size_t kMaxCount = static_cast<std::size_t>(INT_MAX - kV3MatchTileB);
     if (num_a > kMaxCount || num_b > kMaxCount) {
         throw std::length_error("V3_bench_stage4_v2_vs_v3: descriptor count exceeds INT_MAX - 256");
@@ -496,7 +486,7 @@ V3Stage4BenchMetrics V3_bench_stage4_v2_vs_v3(
     metrics.num_b = nb;
 
     for (int run = 0; run < warmup_runs + timed_runs; ++run) {
-        // Alternate which version runs first so neither always starts with a warm L2.
+        // Đảo luân phiên phiên bản chạy trước để tránh một bên luôn hưởng lợi từ cache L2 nóng.
         double v2_hamming = 0.0, v2_filter = 0.0, v3_hamming = 0.0, v3_filter = 0.0, v3_d2h = 0.0;
         int v2_count = 0, v3_count = 0;
         auto run_v2 = [&]() {

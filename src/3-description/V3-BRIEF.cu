@@ -1,7 +1,7 @@
 /**
  * @file V3-BRIEF.cu
- * @brief Stage 3 V3 (Constant Memory Broadcast + Read-Only Cache __ldg() + 128-bit uint4 Store)
- *        for device-resident BRIEF-256 keypoint description and compaction.
+ * @brief Triển khai Stage 3 V3 (Tối ưu bộ nhớ): phát quảng bá mẫu cặp điểm qua __constant__,
+ *        đọc cường độ patch qua read-only cache __ldg(), và ghi descriptor 256-bit bằng 2 lệnh uint4 128-bit.
  * @authors Lê Đức Thành (23120165)
  * @date 2026-12-03
  */
@@ -40,10 +40,10 @@ std::uint32_t s_v3_const_seed = 0;
 int s_v3_const_num_tests = 0;
 
 /**
- * @brief V3 BRIEF-256 kernel:
- *        - Uniform pattern broadcast via __constant__ c_v3_brief_pattern[i]
- *        - Read-only texture/L1 path via __ldg() for 2D patch intensity reads
- *        - 128-bit vectorized uint4 stores (2 stores instead of 8 scalar stores)
+ * @brief Kernel V3 trích xuất BRIEF-256 (khớp bit-exact 100% với V0–V2):
+ *        - Phát quảng bá mẫu cặp điểm qua __constant__ c_v3_brief_pattern[i]
+ *        - Đọc cường độ patch 2D qua read-only cache __ldg()
+ *        - Ghi vectorized 128-bit bằng 2 lệnh uint4 (thay vì 8 lệnh scalar)
  */
 __global__ void v3_brief_describe_kernel(
     const std::uint8_t* __restrict__ d_gray,
@@ -72,7 +72,7 @@ __global__ void v3_brief_describe_kernel(
 
     std::uint32_t words[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
-    // The pattern is broadcast once through constant memory and reused by every keypoint.
+    // Mẫu cặp điểm được phát quảng bá qua __constant__ và tái sử dụng cho mọi keypoint.
     for (int i = 0; i < num_tests; ++i) {
         DeviceBriefPair pair = c_v3_brief_pattern[i];
         int p1_x = kx + pair.x1;
@@ -102,9 +102,9 @@ __global__ void v3_brief_describe_kernel(
 }
 
 /**
- * @brief Deterministic order-preserving GPU stream compaction for Stage 3.
- *        Uses 1-block chunked Kogge-Stone inclusive scan in shared memory (zero Thrust/CUB)
- *        with a per-thread register running_offset updated after __syncthreads().
+ * @brief Nén danh sách (stream compaction) tất định giữ nguyên thứ tự trên GPU cho Stage 3.
+ *        Dùng Kogge-Stone inclusive scan theo từng chunk 1 block trong SMEM (không dùng Thrust/CUB)
+ *        kết hợp biến running_offset trên thanh ghi cập nhật sau __syncthreads().
  */
 __global__ void v3_compact_brief_kernel(
     const DeviceKeypoint* __restrict__ d_kps_in,
@@ -153,6 +153,7 @@ __global__ void v3_compact_brief_kernel(
 
 } // namespace
 
+// Nạp 1 lần bảng 256 cặp tọa độ BRIEF-256 lên __constant__ memory theo seed cố định.
 void V3_init_stage3_pattern(
     GpuPipelineWorkspace& ws,
     const BriefConfig& cfg,
@@ -231,6 +232,7 @@ void V3_init_stage3_pattern(
     }
 }
 
+// Launcher Stage 3 V3 bất đồng bộ trên stream: trích xuất descriptor + nén danh sách hợp lệ ngay trên VRAM.
 void V3_stage3_launch(
     V2BranchWorkspace& br,
     int width,
@@ -422,9 +424,9 @@ void V3_benchmark_stage3_pair_v2_vs_v3(
     ws.branchA.ensureStage3Capacity(keep_a);
     ws.branchB.ensureStage3Capacity(keep_b);
 
-    // Initialize both V2 pattern (d_brief_pattern) and V3 pattern (c_v3_brief_pattern)
+    // Khởi tạo cả mẫu V2 (d_brief_pattern) và mẫu V3 (c_v3_brief_pattern)
     V2_init_cached_tables(ws, cfg, dummy_pat, dummy_xfer);
-    // Force V3 constant memory upload even if ws.brief_pattern_ready was set by V2_init_cached_tables
+    // Ép nạp lại __constant__ memory cho V3 dù ws.brief_pattern_ready đã bật bởi V2_init_cached_tables
     s_v3_const_pattern_ready = false;
     V3_init_stage3_pattern(ws, cfg, dummy_pat, dummy_xfer);
     CUDA_CHECK(cudaStreamSynchronize(ws.streamA));
@@ -461,14 +463,14 @@ void V3_benchmark_stage3_pair_v2_vs_v3(
         return ws.events.s6_wall.elapsedMs();
     };
 
-    // 1 warmup + reps timed runs for V2
+    // 1 lần warmup + reps lần đo cho V2
     (void)runPairOnce(false);
     double v2_sum = 0.0;
     for (int r = 0; r < reps; ++r) {
         v2_sum += runPairOnce(false);
     }
 
-    // 1 warmup + reps timed runs for V3
+    // 1 lần warmup + reps lần đo cho V3
     (void)runPairOnce(true);
     double v3_sum = 0.0;
     for (int r = 0; r < reps; ++r) {

@@ -1,6 +1,6 @@
 /**
  * @file V0-homography-algorithm.cpp
- * @brief Hartley normalized DLT 8x8 Gaussian elimination and RANSAC consensus evaluation.
+ * @brief Giải hệ 8x8 bằng khử Gauss cho Hartley Normalized DLT và đánh giá đồng thuận RANSAC.
  * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
  * @date 2026-10-25
  */
@@ -30,7 +30,7 @@ std::array<int, 4> V0__homography_sample_4_points(int total_points, uint32_t& rn
     int count = 0;
 
     while (count < 4) {
-        // Linear Congruential Generator (Knuth/Numerical Recipes constants)
+        // Bộ sinh số giả ngẫu nhiên LCG (hằng số Knuth / Numerical Recipes)
         rng_state = rng_state * 1664525u + 1013904223u;
         int candidate = static_cast<int>(rng_state % static_cast<uint32_t>(total_points));
 
@@ -51,7 +51,7 @@ std::array<int, 4> V0__homography_sample_4_points(int total_points, uint32_t& rn
 }
 
 bool V0__homography_check_collinear(const Point2D& p1, const Point2D& p2, const Point2D& p3, double eps) {
-    // Cross product (twice signed triangle area): (x2 - x1)*(y3 - y1) - (x3 - x1)*(y2 - y1)
+    // Tích có hướng (gấp đôi diện tích có hướng của tam giác): (x2 - x1)*(y3 - y1) - (x3 - x1)*(y2 - y1)
     double cross = static_cast<double>(p2.x - p1.x) * static_cast<double>(p3.y - p1.y) -
                    static_cast<double>(p3.x - p1.x) * static_cast<double>(p2.y - p1.y);
     return std::abs(cross) < eps;
@@ -71,7 +71,7 @@ bool V0__homography_check_subset_collinear(
     const Point2D& b2 = correspondences[indices[2]].pt_b;
     const Point2D& b3 = correspondences[indices[3]].pt_b;
 
-    // Check all 4 triplets in image A
+    // Kiểm tra cả 4 bộ ba điểm trong ảnh A
     if (V0__homography_check_collinear(a0, a1, a2) ||
         V0__homography_check_collinear(a0, a1, a3) ||
         V0__homography_check_collinear(a0, a2, a3) ||
@@ -79,7 +79,7 @@ bool V0__homography_check_subset_collinear(
         return true;
     }
 
-    // Check all 4 triplets in image B
+    // Kiểm tra cả 4 bộ ba điểm trong ảnh B
     if (V0__homography_check_collinear(b0, b1, b2) ||
         V0__homography_check_collinear(b0, b1, b3) ||
         V0__homography_check_collinear(b0, b2, b3) ||
@@ -112,7 +112,7 @@ bool V0__homography_compute_normalization_matrix(
     }
     double avg_dist = dist_sum * 0.25;
     if (avg_dist < 1e-12) {
-        return false; // Points are coincident
+        return false; // Các điểm trùng nhau
     }
 
     double s = std::sqrt(2.0) / avg_dist;
@@ -137,7 +137,7 @@ bool V0__homography_solve_4pt_dlt(
     const std::array<int, 4>& indices,
     HomographyMatrix& out_H
 ) {
-    // 1. Extract 4 point pairs
+    // 1. Trích xuất 4 cặp điểm tương ứng
     std::array<Point2D, 4> pts_b;
     std::array<Point2D, 4> pts_a;
     for (int i = 0; i < 4; ++i) {
@@ -145,7 +145,7 @@ bool V0__homography_solve_4pt_dlt(
         pts_a[i] = correspondences[indices[i]].pt_a;
     }
 
-    // 2. Compute Hartley coordinate normalization transformations
+    // 2. Tính ma trận chuẩn hóa tọa độ Hartley
     HomographyMatrix T_b, inv_T_b;
     HomographyMatrix T_a, inv_T_a;
     if (!V0__homography_compute_normalization_matrix(pts_b, T_b, inv_T_b) ||
@@ -153,8 +153,8 @@ bool V0__homography_solve_4pt_dlt(
         return false;
     }
 
-    // 8x8 Linear system: M * h = b on normalized coordinates (Hartley Normalized DLT).
-    // Each point pair (x_b, y_b) -> (x_a, y_a) contributes two equations:
+    // Hệ tuyến tính 8x8: M * h = b trên tọa độ đã chuẩn hóa (Hartley Normalized DLT).
+    // Mỗi cặp điểm (x_b, y_b) -> (x_a, y_a) đóng góp hai phương trình:
     //   h00*x + h01*y + h02 - u*x*h20 - u*y*h21 = u
     //   h10*x + h11*y + h12 - v*x*h20 - v*y*h21 = v
     std::array<std::array<double, 8>, 8> M{};
@@ -169,7 +169,7 @@ bool V0__homography_solve_4pt_dlt(
         int row1 = 2 * i;
         int row2 = 2 * i + 1;
 
-        // Equation 1: x_a
+        // Phương trình 1: x_a
         M[row1][0] = x;
         M[row1][1] = y;
         M[row1][2] = 1.0;
@@ -180,7 +180,7 @@ bool V0__homography_solve_4pt_dlt(
         M[row1][7] = -u * y;
         b[row1]    = u;
 
-        // Equation 2: y_a
+        // Phương trình 2: y_a
         M[row2][0] = 0.0;
         M[row2][1] = 0.0;
         M[row2][2] = 0.0;
@@ -192,9 +192,9 @@ bool V0__homography_solve_4pt_dlt(
         b[row2]    = v;
     }
 
-    // Gaussian Elimination with Partial Pivoting
+    // Khử Gauss với chọn phần tử trụ cục bộ (partial pivoting)
     for (int col = 0; col < 8; ++col) {
-        // 1. Pivot selection
+        // 1. Chọn phần tử trụ (pivot)
         int max_row = col;
         double max_val = std::abs(M[col][col]);
         for (int r = col + 1; r < 8; ++r) {
@@ -206,16 +206,16 @@ bool V0__homography_solve_4pt_dlt(
         }
 
         if (max_val < 1e-12) {
-            return false; // Near-singular matrix
+            return false; // Ma trận gần suy biến
         }
 
-        // Swap pivot row
+        // Hoán đổi hàng trụ
         if (max_row != col) {
             std::swap(M[col], M[max_row]);
             std::swap(b[col], b[max_row]);
         }
 
-        // 2. Eliminate entries below pivot
+        // 2. Khử các phần tử bên dưới hàng trụ
         for (int r = col + 1; r < 8; ++r) {
             double factor = M[r][col] / M[col][col];
             b[r] -= factor * b[col];
@@ -225,7 +225,7 @@ bool V0__homography_solve_4pt_dlt(
         }
     }
 
-    // 3. Back-substitution for normalized homography H_norm
+    // 3. Thế ngược để tìm ma trận homography chuẩn hóa H_norm
     HomographyMatrix H_norm;
     H_norm.data[8] = 1.0;
     for (int r = 7; r >= 0; --r) {
@@ -239,7 +239,7 @@ bool V0__homography_solve_4pt_dlt(
         }
     }
 
-    // 4. Denormalization: H = T_a^-1 * H_norm * T_b
+    // 4. Giải chuẩn hóa: H = T_a^-1 * H_norm * T_b
     HomographyMatrix H = inv_T_a * H_norm * T_b;
     H.normalize();
 
@@ -299,18 +299,18 @@ Stage5Output V0__homography_RANSAC(
     auto total_start = std::chrono::high_resolution_clock::now();
 
     for (int iter = 0; iter < config.max_iterations; ++iter) {
-        // Step 2: Sampling 4 random points
+        // Bước 2: Lấy mẫu ngẫu nhiên 4 điểm
         auto s_start = std::chrono::high_resolution_clock::now();
         std::array<int, 4> sample_indices = V0__homography_sample_4_points(total_points, rng_state);
         auto s_end = std::chrono::high_resolution_clock::now();
         output.timing.sampling_ms += std::chrono::duration<double, std::milli>(s_end - s_start).count();
 
-        // Step 3: Degeneracy check
+        // Bước 3: Kiểm tra suy biến (thẳng hàng)
         if (V0__homography_check_subset_collinear(correspondences, sample_indices)) {
             continue;
         }
 
-        // Step 4: 4-Point DLT Solve
+        // Bước 4: Giải 4-Point DLT
         HomographyMatrix H_candidate;
         auto dlt_start = std::chrono::high_resolution_clock::now();
         bool solve_ok = V0__homography_solve_4pt_dlt(correspondences, sample_indices, H_candidate);
@@ -321,7 +321,7 @@ Stage5Output V0__homography_RANSAC(
             continue;
         }
 
-        // Step 5 & 6: Evaluate consensus and count inliers
+        // Bước 5 & 6: Đánh giá đồng thuận và đếm inlier
         std::vector<int> current_inliers;
         double current_avg_error = 0.0;
         auto eval_start = std::chrono::high_resolution_clock::now();
@@ -332,7 +332,7 @@ Stage5Output V0__homography_RANSAC(
         auto eval_end = std::chrono::high_resolution_clock::now();
         output.timing.evaluation_ms += std::chrono::duration<double, std::milli>(eval_end - eval_start).count();
 
-        // Update best consensus hypothesis
+        // Cập nhật giả thuyết đồng thuận tốt nhất
         if (current_inlier_count > best_inlier_count ||
             (current_inlier_count == best_inlier_count && current_avg_error < best_avg_error)) {
             best_inlier_count = current_inlier_count;

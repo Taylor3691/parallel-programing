@@ -1,12 +1,9 @@
 /**
  * @file V1-warping-blending.cu
- * @brief Stage 6 V1 (Basic CUDA) inverse bilinear warping and feather blending.
+ * @brief Triển khai Stage 6 V1 (Basic CUDA): biến đổi phối cảnh ngược (Inverse Bilinear Warping) và Feather Blending.
+ *        Biên dịch với --fmad=false trong CMakeLists.txt để giữ kết quả bit-exact với V0 CPU.
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-11-30
- *
- * Exactness note: nvcc contracts a*b + c into a fused multiply-add by default, while the V0 CPU
- * code does not. To keep every pixel bit-identical to V0, this file is compiled with
- * --fmad=false (set in CMakeLists.txt) and the kernels keep the same expression order as V0.
  */
 
 #include "V1-warping-blending.hpp"
@@ -28,18 +25,18 @@
 
 namespace {
 
-constexpr int kWarpBlockDim = 16;     // 16 x 16 = 256 threads per block for the 2D warp kernel
-constexpr int kLinearBlockSize = 256; // threads per block for the 1D kernels
-constexpr int kMaxGridDimY = 65535;   // CUDA limit for gridDim.y
+constexpr int kWarpBlockDim = 16;     // 16 x 16 = 256 threads/block cho kernel warp 2D
+constexpr int kLinearBlockSize = 256; // số threads/block cho các kernel 1D
+constexpr int kMaxGridDimY = 65535;   // giới hạn CUDA của gridDim.y
 
-/// 3x3 matrix passed to kernels by value (row-major, same layout as HomographyMatrix::data).
+/// Ma trận 3x3 truyền theo giá trị vào kernel (row-major, cùng bố cục với HomographyMatrix::data).
 struct V1Mat3 {
     double m[9];
 };
 static_assert(sizeof(V1Mat3) == 9 * sizeof(double), "V1Mat3 must be a tightly packed 3x3 double matrix");
 
 // =========================================================================
-// Host part: duplicated from V0-warping.cpp (file-static there), same logic and messages
+// Phần host: đồng bộ logic và thông báo với V0-warping.cpp
 // =========================================================================
 
 using Clock = std::chrono::steady_clock;
@@ -48,7 +45,7 @@ double V1__warping_blending_elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-// Removes errors of a few ULP near an integer before floor/ceil.
+// Khử sai số vài ULP gần số nguyên trước khi gọi floor/ceil.
 double V1__warping_blending_snap_near_integer(double value) {
     const double nearest = std::round(value);
     const double tolerance = 16 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(value));
@@ -68,7 +65,7 @@ void V1__warping_blending_validate_image(const ColorImage& image) {
     }
 }
 
-// Normalizes H by its largest element and computes H^-1 with the adjugate matrix.
+// Chuẩn hóa H theo phần tử lớn nhất và tính H^-1 bằng ma trận phụ hợp (adjugate).
 HomographyMatrix V1__warping_blending_checked_matrix(const HomographyMatrix& input, HomographyMatrix& inverse) {
     HomographyMatrix h = input;
     double scale = 0.0;
@@ -117,7 +114,7 @@ V1Mat3 V1__warping_blending_to_mat3(const HomographyMatrix& matrix) {
     return out;
 }
 
-/// Number of 1D blocks needed for n items; refuses counts the launch configuration cannot hold.
+/// Tính số block 1D cần thiết cho n phần tử; báo lỗi nếu vượt quá giới hạn cấu hình launch.
 int V1__warping_blending_linear_blocks(std::size_t n) {
     const std::size_t blocks = (n + kLinearBlockSize - 1) / kLinearBlockSize;
     if (blocks > static_cast<std::size_t>(INT_MAX)) {
@@ -131,12 +128,12 @@ int V1__warping_blending_linear_blocks(std::size_t n) {
 // =========================================================================
 
 /**
- * @brief Inverse bilinear warp, 1 thread per canvas pixel (2D grid of 16x16 blocks).
+ * @brief Inverse Bilinear Warping, 1 thread mỗi pixel canvas (grid 2D với block 16x16).
  *
- * Exact port of V0 warpImage: canvas pixel (x, y) -> coordinate in A's frame -> source coordinate via
- * the inverse homography -> bilinear sample of the 4 neighbours. Pixels that fall outside the source
- * image write RGB = 0 and mask = 0; valid pixels write mask = 255 (even if their color is black).
- * Every thread writes all of its outputs, so the output buffers need no memset.
+ * Chuyển trực tiếp từ V0 warpImage: pixel canvas (x, y) -> hệ tọa độ ảnh A -> tọa độ ảnh nguồn
+ * qua ma trận H^-1 -> nội suy song tuyến từ 4 pixel lân cận. Pixel ngoài ảnh nguồn ghi RGB = 0
+ * và mask = 0; pixel hợp lệ ghi mask = 255 (kể cả khi màu đen). Mỗi thread ghi đủ mọi đầu ra nên
+ * không cần memset buffer.
  */
 __global__ void v1_warp_bilinear_kernel(
     const std::uint8_t* __restrict__ d_src,
@@ -157,13 +154,13 @@ __global__ void v1_warp_bilinear_kernel(
     }
     const std::size_t pixel = static_cast<std::size_t>(y) * canvas_w + x;
 
-    // Default result: invalid pixel (black, mask 0).
+    // Mặc định: pixel không hợp lệ (màu đen, mask = 0).
     d_out[3 * pixel + 0] = 0;
     d_out[3 * pixel + 1] = 0;
     d_out[3 * pixel + 2] = 0;
     d_mask[pixel] = 0;
 
-    // Canvas index -> A's coordinate frame, then project back to the source image.
+    // Chuyển tọa độ canvas sang hệ ảnh A rồi chiếu ngược về ảnh nguồn.
     const double ax = double(x) + origin_x;
     const double ay = double(y) + origin_y;
     const double w = inv.m[6] * ax + inv.m[7] * ay + inv.m[8];
@@ -174,7 +171,7 @@ __global__ void v1_warp_bilinear_kernel(
     double sx = (inv.m[0] * ax + inv.m[1] * ay + inv.m[2]) / w;
     double sy = (inv.m[3] * ax + inv.m[4] * ay + inv.m[5]) / w;
 
-    // Small tolerance keeps border pixels when the inverse has rounding error.
+    // Dung sai nhỏ giữ lại pixel sát biên khi phép nghịch đảo có sai số làm tròn.
     constexpr double tolerance = 1e-7;
     if (!isfinite(sx) || !isfinite(sy) ||
         sx < -tolerance || sy < -tolerance ||
@@ -182,7 +179,7 @@ __global__ void v1_warp_bilinear_kernel(
         return;
     }
 
-    // Clamp to the image, then find the 4 neighbours for bilinear interpolation.
+    // Kẹp tọa độ vào biên ảnh rồi lấy 4 lân cận để nội suy song tuyến.
     const double max_x = src_w - 1.0;
     const double max_y = src_h - 1.0;
     sx = sx < 0.0 ? 0.0 : (sx > max_x ? max_x : sx);
@@ -194,11 +191,11 @@ __global__ void v1_warp_bilinear_kernel(
     const double dx = sx - x0;
     const double dy = sy - y0;
 
-    // Row start offsets in bytes (size_t: large source images can exceed 2^31 bytes).
+    // Offset đầu hàng (dùng size_t vì ảnh nguồn lớn có thể vượt 2^31 byte).
     const std::size_t row0 = static_cast<std::size_t>(y0) * src_w;
     const std::size_t row1 = static_cast<std::size_t>(y1) * src_w;
 
-    // Interpolate the three RGB channels independently.
+    // Nội suy độc lập 3 kênh RGB.
     for (int c = 0; c < 3; ++c) {
         const double top = (1 - dx) * d_src[3 * (row0 + x0) + c] + dx * d_src[3 * (row0 + x1) + c];
         const double bottom = (1 - dx) * d_src[3 * (row1 + x0) + c] + dx * d_src[3 * (row1 + x1) + c];
@@ -208,11 +205,11 @@ __global__ void v1_warp_bilinear_kernel(
 }
 
 /**
- * @brief Distance transform, step 1 of 2: horizontal pass, 1 thread per row.
+ * @brief Distance Transform, bước 1/2: quét ngang theo hàng, 1 thread mỗi hàng.
  *
- * Start value g(x) = 0 for an invalid pixel, otherwise the distance to the left/right canvas border
- * min(x + 1, W - x). A forward then a backward sweep (d = min(d, d_neighbour + 1)) propagates the
- * distance to the nearest invalid pixel or border along the row.
+ * Khởi tạo g(x) = 0 nếu pixel không hợp lệ, ngược lại bằng khoảng cách tới biên trái/phải canvas
+ * min(x + 1, W - x). Quét xuôi rồi quét ngược (d = min(d, d_lân_cận + 1)) để lan truyền khoảng cách
+ * tới pixel không hợp lệ hoặc biên gần nhất dọc theo hàng.
  */
 __global__ void v1_dist_transform_rows_kernel(
     const std::uint8_t* __restrict__ d_mask,
@@ -226,7 +223,7 @@ __global__ void v1_dist_transform_rows_kernel(
     }
     const std::size_t base = y * w;
 
-    // Forward sweep (left to right).
+    // Quét xuôi (trái sang phải).
     int prev = 0;
     for (int x = 0; x < w; ++x) {
         int d = (d_mask[base + x] == 0) ? 0 : min(x + 1, w - x);
@@ -237,7 +234,7 @@ __global__ void v1_dist_transform_rows_kernel(
         prev = d;
     }
 
-    // Backward sweep (right to left), in place.
+    // Quét ngược (phải sang trái), ghi đè tại chỗ.
     int next = d_dist[base + w - 1];
     for (int x = w - 2; x >= 0; --x) {
         const int d = min(d_dist[base + x], next + 1);
@@ -247,11 +244,11 @@ __global__ void v1_dist_transform_rows_kernel(
 }
 
 /**
- * @brief Distance transform, step 2 of 2: vertical pass, 1 thread per column (in place).
+ * @brief Distance Transform, bước 2/2: quét dọc theo cột, 1 thread mỗi cột (tại chỗ).
  *
- * Combines the row result with the distance to the top/bottom canvas border,
- * h(y) = (dist == 0) ? 0 : min(dist, y + 1, H - y), then sweeps down and up the column.
- * Together with the row pass this equals V0's two-pass raster transform exactly (integer arithmetic).
+ * Kết hợp kết quả theo hàng với khoảng cách tới biên trên/dưới canvas:
+ * h(y) = (dist == 0) ? 0 : min(dist, y + 1, H - y), rồi quét từ trên xuống và dưới lên.
+ * Gộp với bước quét hàng cho kết quả chính xác bằng hai lượt raster của V0 (số học nguyên).
  */
 __global__ void v1_dist_transform_cols_kernel(
     int w,
@@ -263,7 +260,7 @@ __global__ void v1_dist_transform_cols_kernel(
         return;
     }
 
-    // Forward sweep (top to bottom).
+    // Quét xuôi (trên xuống dưới).
     int prev = 0;
     for (int y = 0; y < h; ++y) {
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
@@ -278,7 +275,7 @@ __global__ void v1_dist_transform_cols_kernel(
         prev = d;
     }
 
-    // Backward sweep (bottom to top).
+    // Quét ngược (dưới lên trên).
     int next = d_dist[static_cast<std::size_t>(h - 1) * w + x];
     for (int y = h - 2; y >= 0; --y) {
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
@@ -289,10 +286,10 @@ __global__ void v1_dist_transform_cols_kernel(
 }
 
 /**
- * @brief Feather blend, 1 thread per canvas pixel: (wa * A + wb * B) / (wa + wb) per channel.
+ * @brief Feather Blending, 1 thread mỗi pixel canvas: (wa * A + wb * B) / (wa + wb) theo từng kênh.
  *
- * wa / wb are the distance-to-edge weights of A and B. If both are 0 the pixel is outside both images
- * and stays black. If only one weight is positive the formula returns that image's color.
+ * wa / wb là trọng số khoảng cách tới biên của A và B. Nếu cả hai bằng 0 thì pixel nằm ngoài cả hai ảnh
+ * và giữ màu đen. Nếu chỉ một trọng số dương thì công thức trả về đúng màu của ảnh đó.
  */
 __global__ void v1_feather_blend_kernel(
     const std::uint8_t* __restrict__ d_a,
@@ -322,7 +319,7 @@ __global__ void v1_feather_blend_kernel(
     }
 }
 
-/// Runs the row pass then the column pass of the distance transform for one mask.
+/// Chạy bước quét hàng rồi quét cột của Distance Transform cho một mask.
 void V1__warping_blending_launch_dist_transform(
     const DeviceBuffer<std::uint8_t>& d_mask,
     int w,
@@ -337,7 +334,7 @@ void V1__warping_blending_launch_dist_transform(
     CUDA_CHECK_LAST_KERNEL();
 }
 
-/// Launches the inverse warp of one source image onto the canvas.
+/// Khởi chạy kernel Inverse Bilinear Warping cho một ảnh nguồn lên canvas.
 void V1__warping_blending_launch_warp(
     const DeviceBuffer<std::uint8_t>& d_src,
     const ColorImage& src,
@@ -368,7 +365,7 @@ Stage6Output V1_warping_blending(
 ) {
     const auto start = Clock::now();
 
-    // Step 1 (host, same as V0): validate inputs, normalize H, compute H^-1.
+    // Bước 1 (host, giống V0): kiểm tra đầu vào, chuẩn hóa H, tính H^-1.
     V1__warping_blending_validate_image(input.image_a);
     V1__warping_blending_validate_image(input.image_b);
     if (config.max_canvas_pixels == 0) {
@@ -378,7 +375,7 @@ Stage6Output V1_warping_blending(
     HomographyMatrix inverse;
     const HomographyMatrix h = V1__warping_blending_checked_matrix(input.homography, inverse);
 
-    // Step 2 (host, same as V0): canvas covers A and the four projected corners of B.
+    // Bước 2 (host, giống V0): tính canvas bao phủ ảnh A và 4 góc đã chiếu của ảnh B.
     const double bx = input.image_b.width - 1.0;
     const double by = input.image_b.height - 1.0;
     const std::array<std::array<double, 2>, 4> corners = {{{0, 0}, {bx, 0}, {bx, by}, {0, by}}};
@@ -391,7 +388,7 @@ Stage6Output V1_warping_blending(
         const double x = corner[0], y = corner[1];
         const double w = h.data[6] * x + h.data[7] * y + h.data[8];
 
-        // w is linear over the rectangle; a sign change means the horizon crosses the image.
+        // w tuyến tính trên hình chữ nhật; đổi dấu nghĩa là đường chân trời cắt qua ảnh.
         if (std::abs(w) < 1e-12 || (first_w != 0.0 && std::signbit(w) != std::signbit(first_w))) {
             throw std::invalid_argument("Homography dua anh qua vo cuc");
         }
@@ -429,12 +426,12 @@ Stage6Output V1_warping_blending(
     const int canvas_h = static_cast<int>(height);
     const std::size_t pixel_count = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h);
 
-    // The 2D warp grid is limited to 65535 blocks in y.
+    // Grid 2D của kernel warp giới hạn tối đa 65535 block theo trục y.
     if (cudaDivUp(canvas_h, kWarpBlockDim) > kMaxGridDimY) {
         throw std::length_error("V1_warping_blending: canvas height exceeds the CUDA 2D grid limit");
     }
 
-    // Step 3: flatten both images and upload them (transfers are not part of the kernel timing).
+    // Bước 3: trải phẳng hai ảnh và tải lên GPU (thời gian truyền không tính vào kernel).
     double transfer_ms = 0.0;
     const FlatImage flat_a = flattenColorImage(input.image_a);
     const FlatImage flat_b = flattenColorImage(input.image_b);
@@ -442,13 +439,13 @@ Stage6Output V1_warping_blending(
     uploadFlatImage(flat_a, d_src_a, transfer_ms);
     uploadFlatImage(flat_b, d_src_b, transfer_ms);
 
-    // Output buffers (every kernel thread writes its own outputs, so no memset is needed).
+    // Buffer đầu ra (mỗi thread tự ghi đủ đầu ra nên không cần memset).
     DeviceBuffer<std::uint8_t> d_warped_a(pixel_count * 3), d_warped_b(pixel_count * 3);
     DeviceBuffer<std::uint8_t> d_mask_a(pixel_count), d_mask_b(pixel_count);
     DeviceBuffer<int> d_dist_a(pixel_count), d_dist_b(pixel_count);
     DeviceBuffer<std::uint8_t> d_pano(pixel_count * 3);
 
-    // Step 4: warp A with the identity and B with H^-1.
+    // Bước 4: warp ảnh A với ma trận đơn vị và ảnh B với H^-1.
     CudaEventTimer warp_timer;
     warp_timer.start();
     V1__warping_blending_launch_warp(d_src_a, input.image_a, HomographyMatrix{}, out.origin_x, out.origin_y,
@@ -457,7 +454,7 @@ Stage6Output V1_warping_blending(
                                      canvas_w, canvas_h, d_warped_b, d_mask_b);
     out.timing.warping_ms = warp_timer.stopMs();
 
-    // Step 5: distance transform of both masks, then feather blend.
+    // Bước 5: tính Distance Transform cho hai mask rồi chạy Feather Blending.
     CudaEventTimer blend_timer;
     blend_timer.start();
     V1__warping_blending_launch_dist_transform(d_mask_a, canvas_w, canvas_h, d_dist_a);
@@ -467,7 +464,7 @@ Stage6Output V1_warping_blending(
     CUDA_CHECK_LAST_KERNEL();
     out.timing.blending_ms = blend_timer.stopMs();
 
-    // Step 6: download the panorama (and the intermediates only when requested).
+    // Bước 6: tải ảnh panorama về host (và các ảnh trung gian nếu được yêu cầu).
     out.panorama = unflattenToColorImage(downloadToFlatImage(d_pano, canvas_w, canvas_h, 3, transfer_ms));
     if (keep_intermediates) {
         out.warped_a = unflattenToColorImage(downloadToFlatImage(d_warped_a, canvas_w, canvas_h, 3, transfer_ms));

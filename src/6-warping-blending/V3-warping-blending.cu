@@ -1,23 +1,10 @@
 /**
  * @file V3-warping-blending.cu
- * @brief Stage 6 V3: analytical Image A + shared-memory-transposed coalesced Distance Transform
- *        + fused warp-B/feather-blend kernel, single stream, 13 bytes of canvas VRAM per pixel.
+ * @brief Triển khai Stage 6 V3 (Tối ưu bộ nhớ, 13 B/px VRAM): tính giải tích ảnh A (Analytical Image A),
+ *        chuyển vị qua Shared Memory (SMEM-transposed coalesced Distance Transform) và gộp Warp-B + Feather Blend.
+ *        Biên dịch với --fmad=false để bảo toàn kết quả bit-exact 100% với V1/V2.
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-12-04
- *
- * What changed vs V2 (same output bit for bit, see test_v3_stage6):
- *   1. Image A is never warped. Its warp is the identity, so its canvas image is a plain copy of A
- *      placed at (-origin_x, -origin_y), its mask is a rectangle and its distance map has a closed
- *      form. d_warped_a, d_mask_a and d_dist_a (8 bytes/pixel) disappear.
- *   2. Image B is not stored warped either: only its 0/255 mask is computed first (needed by the
- *      distance transform); the warped colour is recomputed on the fly inside the blend kernel.
- *      d_warped_b (3 bytes/pixel) disappears.
- *   3. The row pass of the distance transform ("1 thread per row") reads memory with a stride of
- *      W bytes between neighbouring threads, which is uncoalesced. We transpose the mask through
- *      shared memory first so that the row pass becomes coalesced, then transpose the result back.
- *
- * Exactness note: compiled with --fmad=false in CMakeLists.txt (like V1/V2) and every FP64
- * expression keeps the V1/V2 operand order, so llround() sees identical doubles.
  */
 
 #include "V3-device-stages.hpp"
@@ -33,21 +20,21 @@
 
 namespace {
 
-constexpr int kV3TileDim = 32;        // transpose tile is 32 x 32
-constexpr int kV3TileRows = 8;        // block is 32 x 8: each thread moves 4 tile rows
-constexpr int kV3PixelBlockX = 32;    // 2D pixel kernels use 32 x 8 blocks (a warp = 32 contiguous x)
+constexpr int kV3TileDim = 32;        // tile chuyển vị kích thước 32 x 32
+constexpr int kV3TileRows = 8;        // block 32 x 8: mỗi thread chuyển 4 hàng của tile
+constexpr int kV3PixelBlockX = 32;    // kernel xử lý pixel 2D dùng block 32 x 8 (1 warp = 32 x liên tiếp)
 constexpr int kV3PixelBlockY = 8;
 constexpr int kV3LinearBlockSize = 256;
-constexpr int kV3MaxGridDimY = 65535; // CUDA limit for gridDim.y
+constexpr int kV3MaxGridDimY = 65535; // giới hạn CUDA của gridDim.y
 
-/// 3x3 matrix passed to kernels by value (row-major, same layout as HomographyMatrix::data).
+/// Ma trận 3x3 truyền theo giá trị vào kernel (row-major, cùng bố cục với HomographyMatrix::data).
 struct V3Mat3 {
     double m[9];
 };
 static_assert(sizeof(V3Mat3) == 9 * sizeof(double), "V3Mat3 must be a tightly packed 3x3 double matrix");
 
 // ---------------------------------------------------------------------------
-// Host helpers
+// Hàm phụ trợ trên host
 // ---------------------------------------------------------------------------
 
 V3Mat3 v3_to_mat3(const HomographyMatrix& matrix) {
@@ -66,12 +53,12 @@ int v3_linear_blocks(std::size_t n) {
     return static_cast<int>(blocks);
 }
 
-/// All 2D grids used by Stage 6 V3 must fit gridDim.y <= 65535 (gridDim.x allows 2^31 - 1).
+/// Mọi grid 2D trong Stage 6 V3 phải thỏa gridDim.y <= 65535 (gridDim.x hỗ trợ tới 2^31 - 1).
 void v3_check_grid_limits(int canvas_w, int canvas_h) {
     const auto div_up = [](long long n, long long d) { return (n + d - 1) / d; };
-    const long long pixel_grid_y = div_up(canvas_h, kV3PixelBlockY);     // mask / blend kernels
-    const long long tile_grid_y_fwd = div_up(canvas_h, kV3TileDim);      // transpose H x W -> W x H
-    const long long tile_grid_y_back = div_up(canvas_w, kV3TileDim);     // transpose W x H -> H x W
+    const long long pixel_grid_y = div_up(canvas_h, kV3PixelBlockY);     // kernel mask / blend
+    const long long tile_grid_y_fwd = div_up(canvas_h, kV3TileDim);      // chuyển vị H x W -> W x H
+    const long long tile_grid_y_back = div_up(canvas_w, kV3TileDim);     // chuyển vị W x H -> H x W
     if (pixel_grid_y > kV3MaxGridDimY || tile_grid_y_fwd > kV3MaxGridDimY ||
         tile_grid_y_back > kV3MaxGridDimY) {
         throw std::length_error("V3 Stage 6: canvas exceeds the CUDA 2D grid limit");
@@ -79,16 +66,15 @@ void v3_check_grid_limits(int canvas_w, int canvas_h) {
 }
 
 // ---------------------------------------------------------------------------
-// Device helper: projection of a canvas pixel into Image B (shared by mask and blend kernels)
+// Hàm phụ trợ trên device: chiếu pixel canvas về ảnh B (dùng chung cho kernel mask và blend)
 // ---------------------------------------------------------------------------
 
 /**
- * @brief Maps canvas pixel (x, y) back into B's pixel grid with the inverse homography.
- * @return true if the pixel lies inside B (same test and tolerance as V1/V2 warp kernels);
- *         sx / sy then hold the (not yet clamped) source coordinate.
+ * @brief Chiếu ngược pixel canvas (x, y) về lưới tọa độ ảnh B bằng H^-1.
+ * @return true nếu pixel nằm trong ảnh B (cùng điều kiện và dung sai với kernel warp V1/V2);
+ *         khi đó sx, sy lưu tọa độ nguồn (chưa kẹp biên).
  *
- * Because the mask kernel and the blend kernel both call this one function, they can never
- * disagree on which pixels are valid.
+ * Cả kernel mask và kernel blend đều dùng chung hàm này nên luôn nhất quán về tập pixel hợp lệ.
  */
 __device__ __forceinline__ bool v3_project_to_b(
     const V3Mat3& inv, int src_w, int src_h, int origin_x, int origin_y,
@@ -118,8 +104,8 @@ __device__ __forceinline__ bool v3_project_to_b(
 // =========================================================================
 
 /**
- * @brief Step 1: validity mask of Image B on the canvas (255 = inside B, 0 = outside).
- *        1 thread per canvas pixel; every thread writes exactly one byte.
+ * @brief Bước 1: tạo mask hợp lệ của ảnh B trên canvas (255 = trong ảnh B, 0 = ngoài).
+ *        1 thread mỗi pixel canvas; mỗi thread ghi đúng 1 byte.
  */
 __global__ void v3_mask_b_kernel(
     V3Mat3 inv,
@@ -142,18 +128,16 @@ __global__ void v3_mask_b_kernel(
 }
 
 /**
- * @brief Tiled matrix transpose through shared memory: out (cols x rows) = in (rows x cols)^T,
- *        i.e. out[c * rows + r] = in[r * cols + c]. Works for any rows / cols (not multiples of 32).
+ * @brief Chuyển vị ma trận theo tile qua SMEM: out (cols x rows) = in (rows x cols)^T,
+ *        tức out[c * rows + r] = in[r * cols + c]. Hỗ trợ mọi kích thước rows / cols (không cần bội của 32).
  *
- * A naive transpose has either coalesced reads or coalesced writes, never both. Here a 32 x 32
- * tile is read with coalesced loads (threadIdx.x walks along a row of `in`), stored in shared
- * memory, and written back with coalesced stores (threadIdx.x now walks along a row of `out`).
- * Padding avoids shared-memory bank conflicts (32 banks, each 4 bytes wide): a tile row must span
- * an ODD number of 4-byte words, so reading a tile column hits 32 different banks.
- *   - int (4 B):     row = 32 + 1 elements = 33 words (classic [32][33] tile).
- *   - uint8_t (1 B): row = 32 + 4 elements = 36 bytes = 9 words. (+1 would give 33 bytes, so
- *     several rows of a column share a bank -> conflicts, measured with ncu on the T4.)
- * Block is 32 x 8, so each thread handles 4 tile rows (j = 0, 8, 16, 24).
+ * Chuyển vị trực tiếp chỉ coalesced khi đọc hoặc khi ghi, không thể cả hai. Ở đây tile 32 x 32 được
+ * đọc coalesced vào SMEM (threadIdx.x duyệt theo hàng `in`) rồi ghi coalesced ra `out` (threadIdx.x
+ * duyệt theo hàng `out`). Padding tránh bank conflict trên SMEM (32 bank, mỗi bank 4 byte): mỗi hàng
+ * tile phải chiếm số lẻ word 4-byte để khi đọc theo cột chạm 32 bank khác nhau:
+ *   - int (4 B):     hàng = 32 + 1 phần tử = 33 word (tile [32][33] kinh điển).
+ *   - uint8_t (1 B): hàng = 32 + 4 phần tử = 36 byte = 9 word (+1 thành 33 byte gây bank conflict).
+ * Block 32 x 8 nên mỗi thread xử lý 4 hàng của tile (j = 0, 8, 16, 24).
  */
 template <typename T>
 __global__ void v3_transpose_kernel(
@@ -166,7 +150,7 @@ __global__ void v3_transpose_kernel(
     constexpr int kPad = (sizeof(T) == 4) ? 1 : 4;
     __shared__ T tile[kV3TileDim][kV3TileDim + kPad];
 
-    // Load: tile row (threadIdx.y + j), tile column threadIdx.x <- in[row][col]
+    // Đọc: hàng tile (threadIdx.y + j), cột tile threadIdx.x <- in[row][col]
     const int col = blockIdx.x * kV3TileDim + threadIdx.x;
     const int row0 = blockIdx.y * kV3TileDim + threadIdx.y;
     for (int j = 0; j < kV3TileDim; j += kV3TileRows) {
@@ -176,11 +160,11 @@ __global__ void v3_transpose_kernel(
                 d_in[static_cast<std::size_t>(row) * cols + col];
         }
     }
-    __syncthreads();  // outside any condition: all threads of the block must reach it
+    __syncthreads();  // đặt ngoài nhánh điều kiện để mọi thread trong block đều tới được
 
-    // Store: the block now covers the transposed tile; out row = in column, out column = in row.
-    const int out_col = blockIdx.y * kV3TileDim + threadIdx.x;   // = original row index
-    const int out_row0 = blockIdx.x * kV3TileDim + threadIdx.y;  // = original column index
+    // Ghi: block chuyển sang phủ tile đã chuyển vị; hàng out = cột in, cột out = hàng in.
+    const int out_col = blockIdx.y * kV3TileDim + threadIdx.x;   // = chỉ số hàng gốc
+    const int out_row0 = blockIdx.x * kV3TileDim + threadIdx.y;  // = chỉ số cột gốc
     for (int j = 0; j < kV3TileDim; j += kV3TileRows) {
         const int out_row = out_row0 + j;
         if (out_col < rows && out_row < cols) {
@@ -191,15 +175,14 @@ __global__ void v3_transpose_kernel(
 }
 
 /**
- * @brief Step 3: horizontal distance pass on the TRANSPOSED mask, 1 thread per original row y.
+ * @brief Bước 3: quét khoảng cách ngang trên mask ĐÃ CHUYỂN VỊ, 1 thread mỗi hàng gốc y.
  *
- * Math is identical to v2_dist_transform_rows_kernel (forward then backward sweep over x with
- * g(x) = 0 for invalid pixels, else min(x + 1, W - x)).
+ * Công thức giống hệt v2_dist_transform_rows_kernel (quét xuôi rồi quét ngược theo x với
+ * g(x) = 0 cho pixel không hợp lệ, ngược lại min(x + 1, W - x)).
  *
- * Why this is coalesced: the transposed buffer stores original pixel (x, y) at index x * H + y.
- * At a given sweep step x, thread y reads index x * H + y, so the 32 threads of a warp (y .. y+31)
- * read 32 consecutive bytes (mask) / 32 consecutive ints (dist). In the original layout the same
- * threads would be W elements apart, i.e. 32 separate memory transactions per warp access.
+ * Lý do coalesced: buffer chuyển vị lưu pixel gốc (x, y) tại vị trí x * H + y. Ở mỗi bước x,
+ * 32 thread trong một warp (y .. y+31) đọc/ghi 32 byte (mask) hoặc 32 int (dist) liên tiếp,
+ * thay vì cách nhau W phần tử như ở bố cục gốc.
  */
 __global__ void v3_dt_rows_transposed_kernel(
     const std::uint8_t* __restrict__ d_mask_t,
@@ -212,7 +195,7 @@ __global__ void v3_dt_rows_transposed_kernel(
         return;
     }
 
-    // Forward sweep (left to right in the original image).
+    // Quét xuôi (trái sang phải theo ảnh gốc).
     int prev = 0;
     for (int x = 0; x < w; ++x) {
         const std::size_t i = static_cast<std::size_t>(x) * h + y;
@@ -224,7 +207,7 @@ __global__ void v3_dt_rows_transposed_kernel(
         prev = d;
     }
 
-    // Backward sweep (right to left), in place.
+    // Quét ngược (phải sang trái), ghi đè tại chỗ.
     int next = d_dist_t[static_cast<std::size_t>(w - 1) * h + y];
     for (int x = w - 2; x >= 0; --x) {
         const std::size_t i = static_cast<std::size_t>(x) * h + y;
@@ -235,9 +218,9 @@ __global__ void v3_dt_rows_transposed_kernel(
 }
 
 /**
- * @brief Step 5: vertical distance pass, 1 thread per column, in place on the row-major map.
- *        Identical to v2_dist_transform_cols_kernel; already coalesced because neighbouring
- *        threads (neighbouring columns x) read neighbouring ints d_dist[y * W + x].
+ * @brief Bước 5: quét khoảng cách dọc theo cột, 1 thread mỗi cột, tại chỗ trên bản đồ row-major.
+ *        Giống v2_dist_transform_cols_kernel; vốn đã coalesced vì các thread kề nhau (cột x kề nhau)
+ *        truy cập các phần tử int liên tiếp d_dist[y * W + x].
  */
 __global__ void v3_dt_cols_inplace_kernel(
     int w,
@@ -273,26 +256,21 @@ __global__ void v3_dt_cols_inplace_kernel(
 }
 
 /**
- * @brief Step 6: fused "warp B + feather blend", 1 thread per canvas pixel, 1 write per output byte.
+ * @brief Bước 6: gộp Warp-B + Feather Blending, 1 thread mỗi pixel canvas, ghi đúng 1 lần mỗi byte đầu ra.
  *
- * Image A (weight wa) is computed analytically, not read from a warped buffer:
- *  - A's warp is the identity: canvas pixel (x, y) maps to A pixel (x - x_a0, y - y_a0) with
- *    x_a0 = -origin_x, y_a0 = -origin_y. Bilinear interpolation at an integer coordinate has
- *    dx = dy = 0, so (1 - 0) * p + 0 * q = p exactly and llround(p) = p: the "warped" colour is A's
- *    own pixel. Its mask is exactly the rectangle [x_a0, x_a0 + width_a) x [y_a0, y_a0 + height_a),
- *    which always lies inside the canvas (the canvas is built to contain A).
- *  - The distance map of V1/V2 (distance to the nearest invalid pixel or canvas border, L1) of an
- *    axis-aligned rectangle inside the canvas is the distance to the nearest rectangle side:
- *    min(x - x_a0 + 1, x_a1 - x, y - y_a0 + 1, y_a1 - y). The canvas border can never be nearer
- *    than a rectangle side because the rectangle lies inside the canvas, and no corner is nearer
- *    than a side in the L1 metric. Outside the rectangle the pixel is invalid, so wa = 0.
+ * Ảnh A (trọng số wa) tính giải tích trực tiếp, không cần buffer warped riêng:
+ *  - Warp của A là phép đồng nhất: pixel canvas (x, y) ứng với pixel (x - x_a0, y - y_a0) của A
+ *    (với x_a0 = -origin_x, y_a0 = -origin_y). Nội suy song tuyến tại tọa độ nguyên có dx = dy = 0 nên
+ *    màu sau warp chính là pixel gốc của A. Mask của A là hình chữ nhật [x_a0, x_a0 + width_a) x
+ *    [y_a0, y_a0 + height_a) luôn nằm gọn trong canvas.
+ *  - Bản đồ Distance Transform L1 của hình chữ nhật song song trục nằm trong canvas bằng khoảng cách tới
+ *    cạnh gần nhất: min(x - x_a0 + 1, x_a1 - x, y - y_a0 + 1, y_a1 - y); ngoài hình chữ nhật thì wa = 0.
  *
- * Image B: wb comes from the distance transform (wb > 0 exactly where B is valid). Its colour is
- * the same bilinear sample as V1's warp kernel, computed here on demand.
+ * Ảnh B: wb lấy từ Distance Transform (wb > 0 đúng tại vùng B hợp lệ); màu được nội suy song tuyến tại chỗ
+ * theo đúng phép toán Inverse Bilinear Warping của V1/V2.
  *
- * Result (identical to V1's (wa*A + wb*B) / (wa + wb) in every case):
- *   wa == 0 && wb == 0 -> black;   wb == 0 -> A's pixel (the formula returns A exactly: wa*A/wa);
- *   wa == 0            -> B's pixel;   both -> weighted average with the same FP64 expression.
+ * Kết quả (bit-exact với (wa*A + wb*B) / (wa + wb) của V1/V2):
+ *   wa == 0 && wb == 0 -> đen; wb == 0 -> pixel A; wa == 0 -> pixel B; cả hai > 0 -> trung bình có trọng số FP64.
  */
 __global__ void v3_fused_blend_kernel(
     const std::uint8_t* __restrict__ d_rgb_a,
@@ -316,7 +294,7 @@ __global__ void v3_fused_blend_kernel(
     }
     const std::size_t i = static_cast<std::size_t>(y) * canvas_w + x;
 
-    // ---- wa: analytical distance map of A's rectangle ----
+    // ---- wa: khoảng cách L1 giải tích của hình chữ nhật ảnh A ----
     const int x_a0 = -origin_x;
     const int y_a0 = -origin_y;
     const int x_a1 = x_a0 + width_a;
@@ -335,7 +313,7 @@ __global__ void v3_fused_blend_kernel(
         return;
     }
 
-    // Byte index of A's pixel; meaningless (unsigned wrap) outside A's rectangle, only used when wa_i > 0.
+    // Chỉ số byte pixel ảnh A; chỉ dùng khi wa_i > 0.
     const std::size_t a_base =
         3 * (static_cast<std::size_t>(y - y_a0) * width_a + static_cast<std::size_t>(x - x_a0));
 
@@ -346,8 +324,8 @@ __global__ void v3_fused_blend_kernel(
         return;
     }
 
-    // ---- B's warped colour: same arithmetic as V1/V2 v*_warp_bilinear_kernel ----
-    // wb_i > 0 means the mask kernel found this pixel inside B, so the projection succeeds again.
+    // ---- Màu sau warp của ảnh B: cùng phép toán với v*_warp_bilinear_kernel ở V1/V2 ----
+    // wb_i > 0 đảm bảo pixel nằm trong B nên phép chiếu ngược chắc chắn hợp lệ.
     double sx = 0.0, sy = 0.0;
     v3_project_to_b(inv, width_b, height_b, origin_x, origin_y, x, y, sx, sy);
 
@@ -380,7 +358,7 @@ __global__ void v3_fused_blend_kernel(
         return;
     }
 
-    // ---- both images valid: feather blend, same expression order as V1 ----
+    // ---- cả hai ảnh hợp lệ: Feather Blending cùng thứ tự phép toán với V1 ----
     const double wa = wa_i;
     const double wb = wb_i;
     for (int c = 0; c < 3; ++c) {
@@ -390,10 +368,10 @@ __global__ void v3_fused_blend_kernel(
 }
 
 // ---------------------------------------------------------------------------
-// Distance transform pipeline (steps 2-5), shared by the launcher and the test hook
+// Chuỗi Distance Transform (bước 2-5), dùng chung cho launcher và test hook
 // ---------------------------------------------------------------------------
 
-/// mask (H x W) -> transpose -> row DT -> transpose back -> column DT -> dist (H x W).
+/// mask (H x W) -> chuyển vị -> quét hàng DT -> chuyển vị ngược -> quét cột DT -> dist (H x W).
 void v3_launch_dist_transform(
     const std::uint8_t* d_mask,
     std::uint8_t* d_mask_t,
@@ -405,34 +383,34 @@ void v3_launch_dist_transform(
 ) {
     const dim3 tile_block(kV3TileDim, kV3TileRows);
 
-    // Step 2: mask (rows = H, cols = W) -> mask_T (W x H)
+    // Bước 2: chuyển vị mask (H x W) -> mask_T (W x H)
     const dim3 grid_fwd(static_cast<unsigned int>(cudaDivUp(w, kV3TileDim)),
                         static_cast<unsigned int>(cudaDivUp(h, kV3TileDim)));
     v3_transpose_kernel<std::uint8_t><<<grid_fwd, tile_block, 0, stream>>>(d_mask, d_mask_t, h, w);
     CUDA_CHECK_LAST_KERNEL();
 
-    // Step 3: coalesced row pass on the transposed layout
+    // Bước 3: quét hàng coalesced trên bố cục đã chuyển vị
     v3_dt_rows_transposed_kernel<<<v3_linear_blocks(static_cast<std::size_t>(h)), kV3LinearBlockSize, 0, stream>>>(
         d_mask_t, w, h, d_dist_t);
     CUDA_CHECK_LAST_KERNEL();
 
-    // Step 4: dist_T (rows = W, cols = H) -> dist (H x W)
+    // Bước 4: chuyển vị ngược dist_T (W x H) -> dist (H x W)
     const dim3 grid_back(static_cast<unsigned int>(cudaDivUp(h, kV3TileDim)),
                          static_cast<unsigned int>(cudaDivUp(w, kV3TileDim)));
     v3_transpose_kernel<int><<<grid_back, tile_block, 0, stream>>>(d_dist_t, d_dist, w, h);
     CUDA_CHECK_LAST_KERNEL();
 
-    // Step 5: column pass in place
+    // Bước 5: quét cột tại chỗ
     v3_dt_cols_inplace_kernel<<<v3_linear_blocks(static_cast<std::size_t>(w)), kV3LinearBlockSize, 0, stream>>>(
         w, h, d_dist);
     CUDA_CHECK_LAST_KERNEL();
 }
 
 // ---------------------------------------------------------------------------
-// Test / benchmark helpers
+// Hàm phụ trợ test / benchmark
 // ---------------------------------------------------------------------------
 
-/// Packs both images into the pinned buffers and enqueues the H2D uploads (A on streamA, B on streamB).
+/// Đóng gói hai ảnh vào pinned buffer và đẩy H2D bất đồng bộ (A trên streamA, B trên streamB).
 void v3_upload_pair(GpuPipelineWorkspace& ws, const ColorImage& img_a, const ColorImage& img_b) {
     packColorImageToPinned(img_a, ws.branchA.h_rgb);
     ws.branchA.d_rgb.copyFromHostAsync(ws.branchA.h_rgb.data(), ws.branchA.h_rgb.size(), ws.streamA);
@@ -448,7 +426,7 @@ void v3_sync_both(GpuPipelineWorkspace& ws) {
 } // namespace
 
 // =========================================================================
-// PUBLIC V3 STAGE 6 LAUNCHER
+// LAUNCHER CÔNG KHAI STAGE 6 V3
 // =========================================================================
 
 void V3_stage6_launch(
@@ -463,8 +441,8 @@ void V3_stage6_launch(
     v3_check_grid_limits(canvas.canvas_w, canvas.canvas_h);
     ws.ensureStage6V3Capacity(canvas.pixel_count);
 
-    // B's RGB is uploaded on streamB; everything below runs on streamA, so wait (GPU-side) for it.
-    // A's RGB was uploaded on streamA itself, so stream order already covers it.
+    // RGB của B được tải trên streamB; các bước dưới chạy trên streamA nên đồng bộ phía GPU qua event.
+    // RGB của A đã tải sẵn trên streamA nên thứ tự stream tự đảm bảo.
     ws.events.sync_s6_inputs_ready.record(ws.streamB);
     ws.events.sync_s6_inputs_ready.waitOnStream(ws.streamA);
 
@@ -475,7 +453,7 @@ void V3_stage6_launch(
 
     ws.events.s6_wall.recordStart(ws.streamA);
 
-    // Step 1: validity mask of B
+    // Bước 1: tạo mask hợp lệ của ảnh B
     ws.events.s6_mask_b.recordStart(ws.streamA);
     v3_mask_b_kernel<<<pixel_grid, pixel_block, 0, ws.streamA>>>(
         inv, width_b, height_b, canvas.origin_x, canvas.origin_y,
@@ -483,14 +461,14 @@ void V3_stage6_launch(
     CUDA_CHECK_LAST_KERNEL();
     ws.events.s6_mask_b.recordStop(ws.streamA);
 
-    // Steps 2-5: distance transform of B's mask (transpose / coalesced row pass / transpose / column pass)
+    // Bước 2-5: Distance Transform cho mask ảnh B (chuyển vị / quét hàng coalesced / chuyển vị ngược / quét cột)
     ws.events.s6_dtB.recordStart(ws.streamA);
     v3_launch_dist_transform(
         ws.d_mask_b.data(), ws.d_mask_b_T.data(), ws.d_dist_b_T.data(), ws.d_dist_b.data(),
         canvas.canvas_w, canvas.canvas_h, ws.streamA);
     ws.events.s6_dtB.recordStop(ws.streamA);
 
-    // Step 6: fused warp-B + blend (A analytical)
+    // Bước 6: gộp Warp-B + Feather Blending (ảnh A tính giải tích)
     ws.events.s6_blend.recordStart(ws.streamA);
     v3_fused_blend_kernel<<<pixel_grid, pixel_block, 0, ws.streamA>>>(
         ws.branchA.d_rgb.data(), width_a, height_a,
@@ -501,7 +479,7 @@ void V3_stage6_launch(
     ws.events.s6_blend.recordStop(ws.streamA);
     ws.events.s6_wall.recordStop(ws.streamA);
 
-    // Step 7: 4-chunk pipelined async D2H (same contract as V2_stage6_launch)
+    // Bước 7: 4-chunk async D2H gối đầu (cùng giao ước với V2_stage6_launch)
     const std::size_t row_bytes = static_cast<std::size_t>(canvas.canvas_w) * 3u;
     ws.events.s6_d2h.recordStart(ws.streamA);
     for (int c = 0; c < kV2D2hChunks; ++c) {
@@ -528,7 +506,7 @@ void V3_stage6_launch(
 }
 
 // =========================================================================
-// TEST / BENCHMARK HOOKS (declared in V3-stage-tests.hpp)
+// HÀM TEST / BENCHMARK (khai báo trong V3-stage-tests.hpp)
 // =========================================================================
 
 std::vector<int> V3_test_dist_transform_transposed(const GrayImage& mask) {
@@ -629,7 +607,7 @@ V3Stage6BenchMetrics V3_bench_stage6_v2_vs_v3(
     m.canvas_w = canvas.canvas_w;
     m.canvas_h = canvas.canvas_h;
 
-    // V2 first, in its own scope so its VRAM is freed before the V3 workspace is created.
+    // Chạy V2 trước trong scope riêng để giải phóng VRAM trước khi tạo workspace V3.
     {
         GpuPipelineWorkspace ws;
         v3_upload_pair(ws, imgA, imgB);

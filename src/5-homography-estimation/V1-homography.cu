@@ -1,6 +1,6 @@
 /**
  * @file V1-homography.cu
- * @brief Stage 5 V1 (Basic CUDA) RANSAC 4-Point Normalized DLT homography estimation.
+ * @brief Triển khai Stage 5 V1 (Basic CUDA): ước lượng ma trận Homography 3x3 bằng RANSAC + Normalized 4-Point DLT (FP64).
  * @authors Lê Đức Thành (23120165)
  * @date 2026-11-30
  */
@@ -21,7 +21,7 @@ namespace {
 constexpr int kRansacBlockSize = 128;
 
 /**
- * @brief Rejects four-point subsets whose three-image cross product is nearly zero.
+ * @brief Kiểm tra 3 điểm có gần thẳng hàng hay không bằng tích có hướng (tránh ma trận suy biến trong DLT).
  */
 __device__ bool d_check_collinear(
     float x1, float y1,
@@ -34,7 +34,7 @@ __device__ bool d_check_collinear(
 }
 
 /**
- * @brief Builds the Hartley normalization matrix and its inverse for one point set.
+ * @brief Chuẩn hóa Hartley cho tập 4 điểm: tịnh tiến tâm về gốc (0, 0) và co giãn sao cho khoảng cách trung bình bằng sqrt(2) để ổn định số học.
  */
 __device__ bool d_compute_normalization(
     const float xs[4],
@@ -75,6 +75,7 @@ __device__ bool d_compute_normalization(
     return true;
 }
 
+// Nhân hai ma trận 3x3 (FP64) để giải chuẩn hóa H = T_dst^-1 * H_norm * T_src.
 __device__ void d_matmul3x3(const double A[9], const double B[9], double C[9]) {
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
@@ -86,8 +87,8 @@ __device__ void d_matmul3x3(const double A[9], const double B[9], double C[9]) {
 }
 
 /**
- * @brief Kernel 1: Collinearity check, Hartley normalization, 8x8 Gaussian elimination (FP64),
- *        and denormalization for one RANSAC hypothesis per thread.
+ * @brief Kernel 1 (1 thread/giả thuyết RANSAC): kiểm tra thẳng hàng, chuẩn hóa Hartley,
+ *        khử Gauss hệ tuyến tính 8x8 (FP64) và giải chuẩn hóa để tìm ma trận Homography H_i.
  */
 __global__ void v1_ransac_dlt_kernel(
     const DeviceCorrespondence* __restrict__ d_corrs,
@@ -114,7 +115,7 @@ __global__ void v1_ransac_dlt_kernel(
         by[i] = c.by;
     }
 
-    // Degeneracy check: all 4 triplets in A and all 4 triplets in B
+    // Kiểm tra suy biến: toàn bộ 4 bộ ba điểm ở ảnh A và 4 bộ ba điểm ở ảnh B
     if (d_check_collinear(ax[0], ay[0], ax[1], ay[1], ax[2], ay[2]) ||
         d_check_collinear(ax[0], ay[0], ax[1], ay[1], ax[3], ay[3]) ||
         d_check_collinear(ax[0], ay[0], ax[2], ay[2], ax[3], ay[3]) ||
@@ -159,7 +160,7 @@ __global__ void v1_ransac_dlt_kernel(
         rhs[row2] = v;
     }
 
-    // Gaussian elimination with partial pivoting
+    // Khử Gauss với chọn phần tử trụ cục bộ (partial pivoting)
     for (int col = 0; col < 8; ++col) {
         int max_row = col;
         double max_val = fabs(M[col][col]);
@@ -196,7 +197,7 @@ __global__ void v1_ransac_dlt_kernel(
         }
     }
 
-    // Back-substitution for H_norm
+    // Thế ngược để tìm H_norm
     double H_norm[9];
     H_norm[8] = 1.0;
     for (int r = 7; r >= 0; --r) {
@@ -211,7 +212,7 @@ __global__ void v1_ransac_dlt_kernel(
         }
     }
 
-    // Denormalize: H = inv_T_a * H_norm * T_b
+    // Giải chuẩn hóa: H = inv_T_a * H_norm * T_b
     double tmp[9];
     double H[9];
     d_matmul3x3(inv_T_a, H_norm, tmp);
@@ -232,8 +233,8 @@ __global__ void v1_ransac_dlt_kernel(
 }
 
 /**
- * @brief Kernel 2: Reprojection error evaluation and inlier counting (FP64)
- *        for one RANSAC hypothesis per thread.
+ * @brief Kernel 2 (1 thread/giả thuyết RANSAC): chiếu toàn bộ cặp khớp qua H_i (FP64),
+ *        đếm số inlier có sai số tái chiếu <= threshold và tính sai số trung bình để phá hòa.
  */
 __global__ void v1_ransac_eval_kernel(
     const DeviceCorrespondence* __restrict__ d_corrs,
@@ -290,6 +291,7 @@ __global__ void v1_ransac_eval_kernel(
 
 } // namespace
 
+// Hàm điều phối Stage 5 V1: sinh chuỗi mẫu LCG seed=42 trên host, chạy DLT + Eval trên GPU và chọn giả thuyết tốt nhất.
 Stage5Output V1_estimate_homography(
     const Stage5Input& input,
     const HomographyConfig& config,
@@ -307,7 +309,7 @@ Stage5Output V1_estimate_homography(
     std::size_t max_iters = static_cast<std::size_t>(config.max_iterations);
     output.total_matches = static_cast<int>(total_points);
 
-    // 1. Pre-generate deterministic LCG 4-point samples on Host (identical to V0)
+    // 1. Sinh trước chuỗi mẫu 4 điểm xác định bằng LCG trên host (khớp hoàn toàn V0)
     auto s_start = std::chrono::high_resolution_clock::now();
     uint32_t rng_state = (config.seed == 0) ? 42u : config.seed;
     std::vector<int> h_samples(max_iters * 4);
@@ -321,14 +323,14 @@ Stage5Output V1_estimate_homography(
     auto s_end = std::chrono::high_resolution_clock::now();
     double sampling_ms = std::chrono::duration<double, std::milli>(s_end - s_start).count();
 
-    // 2. Pack correspondences into flat DeviceCorrespondence vector
+    // 2. Đóng gói các cặp điểm tương ứng sang mảng phẳng DeviceCorrespondence
     std::vector<DeviceCorrespondence> h_corrs(total_points);
     for (std::size_t i = 0; i < total_points; ++i) {
         const PointCorrespondence& c = input.correspondences[i];
         h_corrs[i] = DeviceCorrespondence{ c.pt_a.x, c.pt_a.y, c.pt_b.x, c.pt_b.y };
     }
 
-    // 3. Upload inputs and allocate device output buffers
+    // 3. Nạp dữ liệu đầu vào và cấp phát buffer đầu ra trên GPU
     double transfer_ms = 0.0;
 
     DeviceBuffer<DeviceCorrespondence> d_corrs;
@@ -342,7 +344,7 @@ Stage5Output V1_estimate_homography(
     DeviceBuffer<int> d_counts(max_iters);
     DeviceBuffer<double> d_avg_err(max_iters);
 
-    // 4. Launch Kernel 1 (DLT solve) & Kernel 2 (Consensus evaluation)
+    // 4. Chạy Kernel 1 (giải DLT) và Kernel 2 (đánh giá đồng thuận)
     int max_iters_i32 = static_cast<int>(max_iters);
     int grid_size = cudaDivUp(max_iters_i32, kRansacBlockSize);
 
@@ -373,7 +375,7 @@ Stage5Output V1_estimate_homography(
     CUDA_CHECK_LAST_KERNEL();
     double eval_ms = eval_timer.stopMs();
 
-    // 5. Download hypothesis results to Host
+    // 5. Tải kết quả các giả thuyết về host
     std::vector<std::uint8_t> h_valid(max_iters, 0);
     std::vector<int> h_counts(max_iters, 0);
     std::vector<double> h_avg_err(max_iters, 1e9);
@@ -388,7 +390,7 @@ Stage5Output V1_estimate_homography(
         *out_transfer_ms += transfer_ms;
     }
 
-    // 6. Select best hypothesis matching V0's exact comparison order
+    // 6. Chọn giả thuyết tốt nhất theo đúng thứ tự so sánh của V0
     int best_iter = -1;
     int best_inlier_count = 0;
     double best_avg_error = 1e9;
@@ -438,6 +440,7 @@ Stage5Output V1_estimate_homography(
     return output;
 }
 
+// Hàm điều phối Stage 5 V1: sinh chuỗi mẫu LCG seed=42 trên host, chạy DLT + Eval trên GPU và chọn giả thuyết tốt nhất.
 Stage5Output V1_estimate_homography(
     const Stage4Input& stage4Input,
     const Stage4Output& stage4Output,

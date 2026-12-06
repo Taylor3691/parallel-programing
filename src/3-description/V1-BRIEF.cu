@@ -1,8 +1,8 @@
 /**
  * @file V1-BRIEF.cu
- * @brief Stage 3 V1 (Basic CUDA) BRIEF-256 keypoint descriptor computation.
+ * @brief Triển khai Stage 3 V1 (Basic CUDA): trích xuất vector mô tả nhị phân BRIEF-256 (global memory).
  * @authors Lê Đức Thành (23120165)
- * @date 2026-11-29
+ * @date 2026-11-30
  */
 
 #include "V1-BRIEF.hpp"
@@ -22,11 +22,11 @@ namespace {
 constexpr int kBriefBlockSize = 256;
 
 /**
- * @brief Basic CUDA kernel for BRIEF-256 description (1 thread per keypoint).
+ * @brief Kernel CUDA cơ bản trích xuất BRIEF-256 (1 thread/keypoint, block 1D 256).
  *
- * Each thread validates keypoint finiteness and image boundaries for all pattern pairs,
- * samples grayscale intensities from global memory, and packs 256 binary tests into
- * 8 uint32_t words in registers before writing to global memory.
+ * Mỗi thread kiểm tra tọa độ hữu hạn và biên ảnh cho mọi cặp điểm mẫu, đọc cường độ
+ * ảnh xám từ global memory, rồi đóng gói 256 phép so sánh nhị phân thành 8 từ uint32_t
+ * trên thanh ghi trước khi ghi ra global memory.
  */
 __global__ void v1_brief_describe_kernel(
     const std::uint8_t* __restrict__ d_gray,
@@ -114,6 +114,7 @@ __global__ void v1_brief_describe_kernel(
 
 } // namespace
 
+// Hàm điều phối Stage 3 V1: sinh mẫu cặp điểm cố định theo seed, chép H2D, chạy kernel BRIEF-256 và lọc biên.
 Stage3Output V1_description_BRIEF(
     const Stage3Input& input,
     const BriefConfig& config,
@@ -124,7 +125,7 @@ Stage3Output V1_description_BRIEF(
         return output;
     }
 
-    // 1. Generate deterministic sampling pattern on Host (identical to V0)
+    // 1. Sinh mẫu cặp điểm tất định trên host (giống hệt V0)
     auto p_start = std::chrono::high_resolution_clock::now();
     BriefPattern pattern = V0__description_generate_pattern(config);
     auto p_end = std::chrono::high_resolution_clock::now();
@@ -134,7 +135,7 @@ Stage3Output V1_description_BRIEF(
     std::size_t num_keypoints = input.keypoints.size();
     std::size_t num_tests = pattern.tests.size();
 
-    // 2. Prepare flat host buffers
+    // 2. Chuẩn bị các buffer phẳng trên host
     const FlatImage flat_gray = flattenGrayImage(input.image);
 
     std::vector<DeviceKeypoint> h_keypoints(num_keypoints);
@@ -160,7 +161,7 @@ Stage3Output V1_description_BRIEF(
         };
     }
 
-    // 3. Upload inputs to GPU global memory (RAII DeviceBuffer, timed via CudaEventTimer)
+    // 3. Đẩy dữ liệu đầu vào lên global memory GPU (RAII DeviceBuffer, đo bằng CudaEventTimer)
     double transfer_ms = 0.0;
 
     DeviceBuffer<std::uint8_t> d_gray;
@@ -180,7 +181,7 @@ Stage3Output V1_description_BRIEF(
     DeviceBuffer<DeviceDescriptor> d_descriptors(num_keypoints);
     DeviceBuffer<std::uint8_t> d_valid(num_keypoints);
 
-    // 4. Launch 1D Basic CUDA kernel (1 thread per keypoint)
+    // 4. Chạy kernel CUDA 1D cơ bản (1 thread/keypoint)
     int num_keypoints_i32 = static_cast<int>(num_keypoints);
     int num_tests_i32 = static_cast<int>(num_tests);
     int grid_size = cudaDivUp(num_keypoints_i32, kBriefBlockSize);
@@ -205,7 +206,7 @@ Stage3Output V1_description_BRIEF(
     CUDA_CHECK_LAST_KERNEL();
     double kernel_ms = kernel_timer.stopMs();
 
-    // 5. Download descriptors and validity flags to Host
+    // 5. Tải descriptor và cờ hợp lệ về host
     std::vector<DeviceDescriptor> h_descriptors(num_keypoints);
     std::vector<std::uint8_t> h_valid(num_keypoints, 0);
 
@@ -216,7 +217,7 @@ Stage3Output V1_description_BRIEF(
         *out_transfer_ms += transfer_ms;
     }
 
-    // 6. Compact valid keypoints in original order and count border rejections
+    // 6. Nén các keypoint hợp lệ giữ nguyên thứ tự gốc và đếm số điểm bị loại ở biên
     output.descriptors.reserve(num_keypoints);
     std::size_t skipped = 0;
 
@@ -236,7 +237,7 @@ Stage3Output V1_description_BRIEF(
     }
 
     output.skipped_border_keypoints = skipped;
-    output.timing.border_check_ms = 0.0; // Fused into v1_brief_describe_kernel
+    output.timing.border_check_ms = 0.0; // Đã gộp vào v1_brief_describe_kernel
     output.timing.descriptor_ms = kernel_ms;
     output.timing.brief_algorithm_time_ms = output.timing.pattern_ms + kernel_ms;
     output.timing.stage_total_time_ms = output.timing.brief_algorithm_time_ms;
@@ -245,6 +246,7 @@ Stage3Output V1_description_BRIEF(
     return output;
 }
 
+// Hàm điều phối Stage 3 V1: sinh mẫu cặp điểm cố định theo seed, chép H2D, chạy kernel BRIEF-256 và lọc biên.
 Stage3Output V1_description_BRIEF(
     const Stage2Output& stage2Output,
     const BriefConfig& config,

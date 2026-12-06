@@ -1,8 +1,8 @@
 /**
  * @file V1-BRIEF.hpp
- * @brief Header declarations for Stage 3 V1 (Basic CUDA) BRIEF-256 keypoint description.
+ * @brief Khai báo giao diện Stage 3 V1 (Basic CUDA): trích xuất vector mô tả nhị phân BRIEF-256.
  * @authors Lê Đức Thành (23120165)
- * @date 2026-11-29
+ * @date 2026-11-30
  */
 
 #pragma once

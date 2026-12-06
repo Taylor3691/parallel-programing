@@ -1,6 +1,6 @@
 /**
  * @file V0-FAST.hpp
- * @brief Header declarations for Stage 2 FAST corner detection, FASTConfig, and Keypoint.
+ * @brief Khai báo giao diện Stage 2 (V0 CPU): phát hiện góc FAST-9, FASTConfig và Keypoint.
  * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
  * @date 2026-10-26
  * @history

@@ -1,6 +1,6 @@
 /**
  * @file V0-preprocessing.hpp
- * @brief Header declarations and interfaces for Stage 1 Preprocessing (Grayscale & Blur).
+ * @brief Khai báo giao diện Stage 1 (V0 CPU): tiền xử lý ảnh xám BT.601 và lọc Gaussian 5x5.
  * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
  * @date 2026-10-26
  * @history

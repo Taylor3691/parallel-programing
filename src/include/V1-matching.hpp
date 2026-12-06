@@ -1,6 +1,6 @@
 /**
  * @file V1-matching.hpp
- * @brief Header declarations for Stage 4 V1 (Basic CUDA) brute-force Hamming matching.
+ * @brief Khai báo giao diện Stage 4 V1 (Basic CUDA): so khớp vét cạn khoảng cách Hamming + Lowe's Ratio Test.
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-11-30
  */

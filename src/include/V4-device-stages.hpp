@@ -1,6 +1,6 @@
 /**
  * @file V4-device-stages.hpp
- * @brief Prototype declarations for V4 algorithmic CUDA stage launchers.
+ * @brief Khai báo các hàm launcher CUDA V4 (tối ưu thuật toán & SMEM cho Stage 2).
  * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */

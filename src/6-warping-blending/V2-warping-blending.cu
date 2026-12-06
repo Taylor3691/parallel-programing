@@ -1,11 +1,9 @@
 /**
  * @file V2-warping-blending.cu
- * @brief Stage 6 V2 device-resident 2-stream Warping & Blending with 4-chunk pipelined D2H.
+ * @brief Triển khai Stage 6 V2 trên VRAM: chạy song song 2 streams (Ảnh A & Ảnh B) với 4-chunk async D2H.
+ *        Biên dịch với --fmad=false trong CMakeLists.txt để giữ kết quả bit-exact 100% với V0/V1.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
- *
- * Exactness note: Compiled with --fmad=false in CMakeLists.txt (identical to V1-warping-blending.cu)
- * to preserve bit-identical output pixels vs V0/V1 while running Image A (streamA) and Image B
- * (streamB) concurrently and joining via GPU-side cudaStreamWaitEvent before Feather Blending.
  */
 
 #include "V2-device-stages.hpp"
@@ -31,6 +29,7 @@ struct V2Mat3 {
 };
 static_assert(sizeof(V2Mat3) == 9 * sizeof(double), "V2Mat3 must be a tightly packed 3x3 double matrix");
 
+// Làm tròn sát số nguyên khi sai lệch rất nhỏ để khớp tọa độ biên canvas với V0/V1.
 double v2_wb_snap_near_integer(double value) {
     const double nearest = std::round(value);
     const double tolerance =
@@ -95,12 +94,12 @@ int v2_wb_linear_blocks(std::size_t n) {
 }
 
 // =========================================================================
-// STAGE 6 KERNELS (Exact V1/V0 arithmetic order under --fmad=false)
+// STAGE 6 KERNELS (Giữ nguyên thứ tự phép toán V1/V0 với --fmad=false)
 // =========================================================================
 
 /**
- * @brief Inversely maps each canvas pixel to Image B and writes bilinear RGB plus a binary mask.
- *        One thread owns one canvas pixel on the 16x16 2D grid.
+ * @brief Kernel biến đổi ngược (Inverse Bilinear Warping, block 16x16): chiếu ngược từng pixel canvas
+ *        về ảnh nguồn, nội suy song tuyến RGB và sinh mask hợp lệ (1 thread/pixel).
  */
 __global__ void v2_warp_bilinear_kernel(
     const std::uint8_t* __restrict__ d_src,
@@ -167,6 +166,7 @@ __global__ void v2_warp_bilinear_kernel(
     d_mask[pixel] = 255;
 }
 
+// Kernel Distance Transform L1 pha 1 (quét theo hàng, 1 thread/row): lan truyền khoảng cách trái->phải và phải->trái.
 __global__ void v2_dist_transform_rows_kernel(
     const std::uint8_t* __restrict__ d_mask,
     int w,
@@ -197,6 +197,7 @@ __global__ void v2_dist_transform_rows_kernel(
     }
 }
 
+// Kernel Distance Transform L1 pha 2 (quét theo cột, 1 thread/col): lan truyền khoảng cách trên->dưới và dưới->trên.
 __global__ void v2_dist_transform_cols_kernel(
     int w,
     int h,
@@ -230,6 +231,7 @@ __global__ void v2_dist_transform_cols_kernel(
     }
 }
 
+// Kernel Feather Blending (block 16x16): trộn mượt vùng chồng lấp theo trọng số khoảng cách L1 tới biên (wa, wb).
 __global__ void v2_feather_blend_kernel(
     const std::uint8_t* __restrict__ d_a,
     const std::uint8_t* __restrict__ d_b,
@@ -261,9 +263,10 @@ __global__ void v2_feather_blend_kernel(
 } // namespace
 
 // =========================================================================
-// PUBLIC V2 STAGE 6 FUNCTIONS
+// CÁC HÀM CÔNG KHAI STAGE 6 V2
 // =========================================================================
 
+// Tính kích thước khung canvas chung và ma trận nghịch đảo H^-1 trên host (từ chối an toàn nếu w <= 0 hoặc canvas vượt ngưỡng).
 V2CanvasSpec V2_stage6_compute_canvas(
     int width_a,
     int height_a,
@@ -343,6 +346,8 @@ V2CanvasSpec V2_stage6_compute_canvas(
     return spec;
 }
 
+// Launcher Stage 6 V2: chạy đồng thời Warp+DT nhánh A (streamA) và nhánh B (streamB),
+// đồng bộ trực tiếp trên GPU qua cudaStreamWaitEvent rồi chạy Feather Blend và D2H theo 4 chunk gối đầu.
 void V2_stage6_launch(
     GpuPipelineWorkspace& ws,
     int width_a,
@@ -364,8 +369,8 @@ void V2_stage6_launch(
     const int blend_blocks = v2_wb_linear_blocks(canvas.pixel_count);
 
     // ---------------------------------------------------------------------
-    // Concurrent Stream A (Image A Warp + DT) & Stream B (Image B Warp + DT)
-    // Uses d_rgbA & d_rgbB already resident on GPU since Stage 1 (zero RGB upload!)
+    // Chạy song song 2-stream: streamA (Warp + DT ảnh A) & streamB (Warp + DT ảnh B)
+    // Tái sử dụng d_rgbA & d_rgbB đã nằm sẵn trên VRAM từ Stage 1 (không upload lại RGB)
     // ---------------------------------------------------------------------
     ws.events.s6_wall.recordStart(ws.streamA);
     const HomographyMatrix identity_h{};
@@ -435,7 +440,7 @@ void V2_stage6_launch(
     ws.events.sync_dtB_done.record(ws.streamB);
 
     // ---------------------------------------------------------------------
-    // Stream-to-Stream Synchronization (GPU-side wait, zero CPU stall!)
+    // Đồng bộ giữa 2 stream trực tiếp trên GPU qua cudaStreamWaitEvent (không chặn CPU)
     // ---------------------------------------------------------------------
     ws.events.sync_dtB_done.waitOnStream(ws.streamA);
 
@@ -453,7 +458,7 @@ void V2_stage6_launch(
     ws.events.s6_wall.recordStop(ws.streamA);
 
     // ---------------------------------------------------------------------
-    // 4-Chunk Pipelined Async D2H (overlaps DMA chunk c+1 with CPU memcpy chunk c)
+    // 4-chunk async D2H gối đầu (chồng lấp DMA chunk c+1 với CPU memcpy chunk c)
     // ---------------------------------------------------------------------
     const std::size_t row_bytes = static_cast<std::size_t>(canvas.canvas_w) * 3u;
     ws.events.s6_d2h.recordStart(ws.streamA);

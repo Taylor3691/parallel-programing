@@ -1,6 +1,6 @@
 /**
  * @file cuda_common.cuh
- * @brief Common CUDA error checking macros, grid helpers, and RAII CudaEventTimer.
+ * @brief Macro kiểm tra lỗi CUDA, hàm tính kích thước grid và bộ đo thời gian RAII CudaEventTimer.
  * @authors Hoàng Ngọc (23120146)
  * @date 2026-11-29
  */

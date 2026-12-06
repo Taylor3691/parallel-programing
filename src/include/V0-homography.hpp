@@ -1,8 +1,14 @@
 /**
  * @file V0-homography.hpp
- * @brief Header declarations for Stage 5 Homography, HomographyMatrix, HomographyConfig, and DLT/RANSAC.
+ * @brief Khai báo giao diện Stage 5 (V0 CPU): ước lượng Homography bằng RANSAC + Normalized 4-Point DLT.
  * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
- * @date 2026-10-25
+ * @date 2026-10-26
+ * @history
+ *   - 2026-10-23 | Lê Đức Thành (23120165): Khởi tạo giao diện Stage 5 RANSAC Homography V0.
+ *   - 2026-10-24 | Hoàng Ngọc (23120146): Tích hợp nhận `Stage4Output` và gộp config vào pipeline.
+ *   - 2026-10-24 | Lê Đức Thành (23120165): Bổ sung Hartley normalized DLT cho ổn định số học 4K.
+ *   - 2026-10-25 | Lê Đức Thành (23120165): Bổ sung kiểm tra hợp lệ cấu hình `V0HomographyController`.
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata tác giả và mô tả đầu file.
  */
 
 #pragma once

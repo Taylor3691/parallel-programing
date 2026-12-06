@@ -1,6 +1,6 @@
 /**
  * @file V1-preprocessing.hpp
- * @brief Header declarations for Stage 1 V1 (Basic CUDA) Preprocessing (Grayscale & Gaussian Blur 5x5).
+ * @brief Khai báo giao diện Stage 1 V1 (Basic CUDA): chuyển ảnh xám BT.601 và lọc Gaussian 5x5.
  * @authors Nguyễn Tấn Hùng (23122007)
  * @date 2026-12-01
  */

@@ -1,6 +1,6 @@
 /**
  * @file V1-warping-blending.hpp
- * @brief Header declarations for Stage 6 V1 (Basic CUDA) inverse warping and feather blending.
+ * @brief Khai báo giao diện Stage 6 V1 (Basic CUDA): biến đổi phối cảnh ngược và Feather Blending.
  * @authors Hoàng Minh Trung (23122014)
  * @date 2026-11-30
  */

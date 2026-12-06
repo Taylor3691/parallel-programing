@@ -1,6 +1,6 @@
 /**
  * @file cuda_pipeline_workspace.cuh
- * @brief Reusable Device-Resident VRAM, Pinned Host RAM, Non-Blocking CUDA Streams, and Events for V2+.
+ * @brief Không gian làm việc tái sử dụng (VRAM device-resident, Pinned RAM, non-blocking CUDA Streams & Events) cho V2–V4.
  * @authors Hoàng Ngọc (23120146), Hoàng Minh Trung (23122014)
  * @date 2026-12-06
  * @history

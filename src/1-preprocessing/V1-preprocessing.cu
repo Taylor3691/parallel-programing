@@ -1,6 +1,6 @@
 /**
  * @file V1-preprocessing.cu
- * @brief Stage 1 V1 (Basic CUDA) implementation for Grayscale (BT.601) and Gaussian Blur 5x5.
+ * @brief Triển khai Stage 1 V1 (Basic CUDA): chuyển ảnh xám BT.601 và lọc Gaussian 5x5 (global memory).
  * @authors Nguyễn Tấn Hùng (23122007)
  * @date 2026-12-01
  */
@@ -24,6 +24,7 @@ constexpr int kGaussianKernelSize = 5;
 constexpr int kGaussianRadius = 2;
 constexpr double kGaussianSigma = 1.0;
 
+// Phản xạ tọa độ vượt biên theo chuẩn BORDER_REFLECT_101 (gương không lặp điểm biên).
 __device__ __forceinline__ int v1_reflect101(int p, int len) {
     if (len <= 1) {
         return 0;
@@ -38,6 +39,7 @@ __device__ __forceinline__ int v1_reflect101(int p, int len) {
     return p;
 }
 
+// Giới hạn giá trị nguyên về miền [0, 255] cho ảnh 8-bit.
 __device__ __forceinline__ std::uint8_t v1_clamp_u8(long long val) {
     if (val < 0) {
         return 0u;
@@ -48,6 +50,7 @@ __device__ __forceinline__ std::uint8_t v1_clamp_u8(long long val) {
     return static_cast<std::uint8_t>(val);
 }
 
+// Khởi tạo ma trận lọc Gaussian 2D 5x5 đã chuẩn hóa tổng trọng số bằng 1.
 std::vector<float> createGaussianKernel5x5Float(double sigma = kGaussianSigma) {
     std::vector<double> weights(kGaussianKernelSize * kGaussianKernelSize);
     double sum = 0.0;
@@ -67,7 +70,7 @@ std::vector<float> createGaussianKernel5x5Float(double sigma = kGaussianSigma) {
 }
 
 /**
- * @brief Kernel 1: RGB -> Grayscale (ITU-R BT.601), 1D grid (1 thread per pixel).
+ * @brief Kernel 1: Chuyển RGB -> Grayscale (ITU-R BT.601), grid 1D (1 thread/pixel, block 256).
  */
 __global__ void v1_grayscale_kernel(
     const std::uint8_t* __restrict__ d_rgb,
@@ -88,7 +91,7 @@ __global__ void v1_grayscale_kernel(
 }
 
 /**
- * @brief Kernel 2: 2D 5x5 Gaussian blur on grayscale image, 2D 16x16 grid, global memory reads.
+ * @brief Kernel 2: Lọc Gaussian 2D 5x5 trên ảnh xám (block 2D 16x16, đọc 25 điểm từ global memory).
  */
 __global__ void v1_gaussian_blur_2d_kernel(
     const std::uint8_t* __restrict__ d_gray,
@@ -120,7 +123,7 @@ __global__ void v1_gaussian_blur_2d_kernel(
 }
 
 /**
- * @brief Kernel 3: 2D 5x5 Gaussian blur on 3-channel RGB image, 2D 16x16 grid, global memory reads.
+ * @brief Kernel 3: Lọc Gaussian 2D 5x5 trên ảnh màu 3 kênh RGB (block 2D 16x16, đọc global memory).
  */
 __global__ void v1_gaussian_blur_color_2d_kernel(
     const std::uint8_t* __restrict__ d_rgb,
@@ -178,7 +181,7 @@ void accumulateTiming(
 } // namespace
 
 // =========================================================================
-// Top-level V1 (Basic CUDA) Free Functions
+// Các hàm tự do cấp cao cho Stage 1 V1 (Basic CUDA)
 // =========================================================================
 
 Stage1Output V1_grayscale(
@@ -261,6 +264,7 @@ Stage1Output V1_blur(
     return Stage1Output(unflattenToGrayImage(flat_blur), input.getImageId());
 }
 
+// Chạy pipeline Stage 1 V1 chuẩn: H2D RGB -> Grayscale -> Gaussian Blur 5x5 -> D2H ảnh đã làm mượt.
 Stage1Output V1_grayscaleThenBlur(
     const Stage1Input& input,
     PreprocessingTiming* out_timing,
@@ -380,7 +384,7 @@ Stage1Output V1_blurThenGrayscale(
 }
 
 // =========================================================================
-// V1PreprocessingController Implementation
+// Triển khai V1PreprocessingController
 // =========================================================================
 
 V1PreprocessingController::V1PreprocessingController() = default;

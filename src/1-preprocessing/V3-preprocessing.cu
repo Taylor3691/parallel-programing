@@ -1,11 +1,13 @@
 /**
  * @file V3-preprocessing.cu
- * @brief Stage 1 V3 (Memory Hierarchy Optimization) implementation:
- *        Fused BT.601 Grayscale + 5-tap Horizontal Blur (SMEM halo) -> br.d_scores,
- *        followed by 5-tap Vertical Blur (SMEM halo, 0 bank conflicts) -> br.d_blur,
- *        using __constant__ 1D Gaussian weights.
+ * @brief Triển khai Stage 1 V3 (Tối ưu phân cấp bộ nhớ):
+ *        Gộp chuyển xám BT.601 + lọc Gaussian ngang 5-tap (SMEM halo, trung gian Q8.8 vào br.d_scores),
+ *        kế tiếp lọc dọc 5-tap (SMEM halo không bank conflict) xuất ra br.d_blur, trọng số 1D trong __constant__.
  * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
  * @date 2026-12-02
+ * @history
+ *   - 2026-12-02 | Nguyễn Tấn Hùng (23122007): Triển khai fused gray+blur-H Q8.8, separable SMEM halo và __constant__.
+ *   - 2026-12-02 | Hoàng Ngọc (23120146): Tích hợp vào workspace device-resident V3.
  */
 
 #include "V3-device-stages.hpp"
@@ -23,7 +25,7 @@
 #include <stdexcept>
 #include <vector>
 
-// Internal TU constant memory to avoid cross-TU linkage issues without -rdc=true.
+// Lưu trọng số Gaussian 1D 5-tap trong bộ nhớ hằng nội bộ TU (tránh yêu cầu -rdc=true).
 __constant__ float c_v3_gauss1d[5];
 
 namespace {
@@ -34,7 +36,7 @@ constexpr int kV3PrepRadius = 2;
 constexpr int kV3PrepKernelSize = 5;
 constexpr double kV3PrepSigma = 1.0;
 
-// Reflects coordinates to the valid image range using BORDER_REFLECT_101 semantics.
+// Phản xạ tọa độ vượt biên theo chuẩn BORDER_REFLECT_101.
 __device__ __forceinline__ int v3_prep_reflect101(int p, int len) {
     if (len <= 1) {
         return 0;
@@ -74,9 +76,9 @@ __device__ __forceinline__ float v3_prep_rgb_to_gray_f(
 }
 
 /**
- * @brief Kernel 1: Fused BT.601 RGB->Grayscale (FP32) + 5-tap horizontal Gaussian blur.
- *        Uses 32x8 block with SMEM halo s_row[8][36] (1,152 B/block) and writes Q8.8 uint16_t
- *        directly to d_temp (reusing br.d_scores).
+ * @brief Kernel 1: Gộp chuyển RGB->Grayscale BT.601 (FP32) + lọc Gaussian ngang 5-tap.
+ *        Dùng block 32x8 với SMEM halo s_row[8][36] (1,152 B/block), ghi trung gian Q8.8 (uint16_t)
+ *        trực tiếp vào d_temp (tái sử dụng br.d_scores để bỏ hoàn toàn buffer d_gray).
  */
 __global__ void v3_fused_gray_blur_h_kernel(
     const std::uint8_t* __restrict__ d_rgb,
@@ -127,8 +129,8 @@ __global__ void v3_fused_gray_blur_h_kernel(
 }
 
 /**
- * @brief Kernel 2: 5-tap vertical Gaussian blur from Q8.8 uint16_t d_temp to uint8 d_blur.
- *        Uses 32x8 block with SMEM halo s_col[12][32] (1,536 B/block, 0 bank conflicts).
+ * @brief Kernel 2: Lọc Gaussian dọc 5-tap từ trung gian Q8.8 (uint16_t) d_temp sang ảnh 8-bit d_blur.
+ *        Dùng block 32x8 với SMEM halo s_col[12][32] (1,536 B/block, 0 bank conflict).
  */
 __global__ void v3_blur_v_kernel(
     const std::uint16_t* __restrict__ d_temp,
@@ -213,6 +215,7 @@ struct ScopedEventPair {
 
 } // namespace
 
+// Nạp 1 lần mảng trọng số Gaussian 1D 5-tap lên __constant__ memory (thread-safe).
 void V3_init_stage1_constants() {
     static std::once_flag init_flag;
     std::call_once(init_flag, []() {
@@ -231,6 +234,7 @@ void V3_init_stage1_constants() {
     });
 }
 
+// Launcher bất đồng bộ Stage 1 V3 trên stream: chạy nối tiếp fused gray+blur-H và blur-V.
 void V3_stage1_launch(
     V2BranchWorkspace& br,
     int width,
