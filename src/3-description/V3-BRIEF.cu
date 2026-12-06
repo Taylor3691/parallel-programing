@@ -72,6 +72,7 @@ __global__ void v3_brief_describe_kernel(
 
     std::uint32_t words[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
+    // The pattern is broadcast once through constant memory and reused by every keypoint.
     for (int i = 0; i < num_tests; ++i) {
         DeviceBriefPair pair = c_v3_brief_pattern[i];
         int p1_x = kx + pair.x1;

@@ -1,9 +1,9 @@
-# Core data & image processing
-numpy>=2.0.0
+# Core data, image processing & visualization
+numpy>=1.26.0
 pillow>=10.0.0
-opencv-python-headless>=4.10.0
+opencv-python-headless>=4.9.0
 pandas>=2.2.0
-matplotlib>=3.9.0
+matplotlib>=3.8.0
 Jinja2>=3.1.0
 
 # Jupyter notebook & execution
@@ -11,6 +11,3 @@ ipython>=8.0.0
 ipykernel>=6.29.0
 nbformat>=5.10.0
 nbclient>=0.10.0
-
-# Dataset download helper (Google Drive / Colab)
-gdown>=5.2.0

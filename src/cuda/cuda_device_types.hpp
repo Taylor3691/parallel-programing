@@ -1,7 +1,11 @@
 /**
  * @file cuda_device_types.hpp
  * @brief Host/Device shared POD structs and GPU runtime query prototypes (pure C++17 & CUDA safe).
- * @date 2026-11-29
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-12-03
+ * @history
+ *   - 2026-11-29 | Hoàng Ngọc (23120146): Khởi tạo POD struct dùng chung host/device và prototype truy vấn GPU runtime.
+ *   - 2026-12-03 | Lê Đức Thành (23120165): Mở rộng struct hỗ trợ Stage 3 V3 BRIEF-256 (`__constant__`, `__ldg()`, `uint4`).
  */
 
 #pragma once

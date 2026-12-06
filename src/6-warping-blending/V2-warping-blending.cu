@@ -98,6 +98,10 @@ int v2_wb_linear_blocks(std::size_t n) {
 // STAGE 6 KERNELS (Exact V1/V0 arithmetic order under --fmad=false)
 // =========================================================================
 
+/**
+ * @brief Inversely maps each canvas pixel to Image B and writes bilinear RGB plus a binary mask.
+ *        One thread owns one canvas pixel on the 16x16 2D grid.
+ */
 __global__ void v2_warp_bilinear_kernel(
     const std::uint8_t* __restrict__ d_src,
     int src_w,

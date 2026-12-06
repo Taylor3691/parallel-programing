@@ -4,6 +4,7 @@
  *        Fused BT.601 Grayscale + 5-tap Horizontal Blur (SMEM halo) -> br.d_scores,
  *        followed by 5-tap Vertical Blur (SMEM halo, 0 bank conflicts) -> br.d_blur,
  *        using __constant__ 1D Gaussian weights.
+ * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 
@@ -33,6 +34,7 @@ constexpr int kV3PrepRadius = 2;
 constexpr int kV3PrepKernelSize = 5;
 constexpr double kV3PrepSigma = 1.0;
 
+// Reflects coordinates to the valid image range using BORDER_REFLECT_101 semantics.
 __device__ __forceinline__ int v3_prep_reflect101(int p, int len) {
     if (len <= 1) {
         return 0;

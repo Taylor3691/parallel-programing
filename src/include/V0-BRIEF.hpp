@@ -1,8 +1,14 @@
 /**
  * @file V0-BRIEF.hpp
  * @brief Header declarations for Stage 3 BRIEF description, BriefConfig, and DescribedKeypoint.
- * @authors Lê Đức Thành (23120165), Hoàng Ngọc (23120146)
- * @date 2026-10-24
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-11-29
+ * @history
+ *   - 2026-10-17 | Hoàng Ngọc (23120146): Khởi tạo khung class/struct Stage 3 BRIEF.
+ *   - 2026-10-21 | Lê Đức Thành (23120165): Hoàn thiện giao diện BRIEF-256 CPU V0.
+ *   - 2026-10-24 | Hoàng Ngọc (23120146): Tích hợp nhận `Stage2Output`, đo thời gian và gộp `BriefConfig`.
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata đầu file.
+ *   - 2026-11-29 | Lê Đức Thành (23120165): Gỡ helper thừa `V0__description_describe_keypoint()`.
  */
 
 #pragma once

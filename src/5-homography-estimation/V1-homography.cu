@@ -20,6 +20,9 @@ namespace {
 
 constexpr int kRansacBlockSize = 128;
 
+/**
+ * @brief Rejects four-point subsets whose three-image cross product is nearly zero.
+ */
 __device__ bool d_check_collinear(
     float x1, float y1,
     float x2, float y2,
@@ -30,6 +33,9 @@ __device__ bool d_check_collinear(
     return fabs(cross) < 1e-4;
 }
 
+/**
+ * @brief Builds the Hartley normalization matrix and its inverse for one point set.
+ */
 __device__ bool d_compute_normalization(
     const float xs[4],
     const float ys[4],

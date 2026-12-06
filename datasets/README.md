@@ -2,6 +2,8 @@
 
 Bộ dữ liệu gồm ảnh Ground Truth gốc do nhóm tự thu thập kết hợp cặp ảnh `(Left, Right)` được tách tổng hợp có biến đổi phối cảnh biết trước ($H_{\text{gt}}$) để đánh giá định lượng độ chính xác ghép ảnh (MACE, SSIM, PSNR, Overlap NCC, Mask IoU). Bộ dữ liệu có **8 site: 5 standard, 3 challenging**, gồm **8 ảnh raw**, **24 ảnh GT** (kèm 24 file JSON), **48 ảnh processed** (24 cặp `left`/`right` kèm 24 file JSON lưu $H_{\text{gt}}$ và `crop_box_a_in_gt`) và **24 dòng metadata**.
 
+**Google Drive Mirror:** [datasets/](https://drive.google.com/drive/folders/1MuCBHI5fh7QiydnyyQKsaTzYCUOiIcCx?usp=sharing)
+
 ## Cấu trúc
 
 ```text

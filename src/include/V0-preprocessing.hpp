@@ -1,8 +1,12 @@
 /**
  * @file V0-preprocessing.hpp
  * @brief Header declarations and interfaces for Stage 1 Preprocessing (Grayscale & Blur).
- * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146)
- * @date 2026-10-24
+ * @authors Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ * @history
+ *   - 2026-10-23 | Hoàng Ngọc (23120146): Khởi tạo file header Stage 1 Preprocessing.
+ *   - 2026-10-24 | Nguyễn Tấn Hùng (23122007), Hoàng Ngọc (23120146): Định nghĩa `Stage1Input`, `Stage1Output` và `V0PreprocessingController` (Grayscale & Gaussian Blur).
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata tác giả và mô tả đầu file.
  */
 
 #pragma once

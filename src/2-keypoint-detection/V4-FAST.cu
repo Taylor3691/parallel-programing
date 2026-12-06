@@ -6,6 +6,7 @@
  *        - 1-Bit GPU Radix Sort using Counting Sort (bit 0/1) & `noOneBefore`
  *          computed via Brent-Kung Parallel Scan (HW4.cu style, stream-safe multi-level
  *          d_block_sums hierarchy, no Thrust/CUB/NPP, 100% bit-exact with V0/V1/V2/V3).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
 
@@ -26,6 +27,9 @@ constexpr int kV4FastTileH = kV4FastBlockY + 2 * kV4FastRadius; // 22
 constexpr int kV4RadixBlockSize = 256;
 constexpr int kV4RadixElemsPerBlock = kV4RadixBlockSize * 2; // 512
 
+/**
+ * @brief Checks whether a brighter or darker contiguous 9-pixel arc exists around the circle.
+ */
 __device__ __forceinline__ bool v4_fast_check_continuous_arc(
     const int diffs[16],
     int threshold,

@@ -1,6 +1,7 @@
 /**
  * @file V4-device-stages.hpp
  * @brief Prototype declarations for V4 algorithmic CUDA stage launchers.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
 

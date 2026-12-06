@@ -12,6 +12,7 @@ int V0__matching_hamming_distance(
     const BriefDescriptor& descriptor_b
 ) {
     int distance = 0;
+    // XOR exposes differing bits; popcount sums the set bits across all 8 descriptor words.
     for (std::size_t i = 0; i < BriefDescriptor::kWordCount; ++i) {
         distance += __builtin_popcount(descriptor_a.words[i] ^ descriptor_b.words[i]);
     }

@@ -1,9 +1,0 @@
-﻿stage,v0_avg_ms,v0_min_ms,v0_max_ms,v1_compute_avg_ms,v1_compute_min_ms,v1_compute_max_ms,v1_xfer_avg_ms,v1_xfer_min_ms,v1_xfer_max_ms,v1_compute_xfer_ms,speedup_compute,speedup_compute_xfer,share_wall_pct
-Stage 1: Preprocessing (Grayscale + Blur 5×5),466.88,410.42,635.7,1.03,0.99,1.08,3.63,3.5,3.92,4.66,451.9,100.16,5.4
-Stage 2: Keypoint Detection (FAST-9 + NMS + Top-K),118.58,103.53,164.71,2.53,2.44,2.65,1.11,1.05,1.19,3.64,46.83,32.54,4.2
-Stage 3: Feature Description (BRIEF-256),57.5,50.2,81.37,0.37,0.36,0.39,1.22,1.15,1.28,1.59,153.79,36.13,1.8
-Stage 4: Feature Matching (Brute-Force Hamming),466.13,391.78,681.34,0.81,0.78,0.85,0.12,0.12,0.13,0.93,575.43,499.94,1.1
-Stage 5: Homography Estimation (RANSAC DLT),23.41,21.58,28.44,4.12,3.97,4.3,0.09,0.08,0.1,4.21,5.68,5.56,4.9
-Stage 6: Warping & Blending (Inverse + Feather),441.91,409.39,544.06,18.66,17.96,19.51,4.79,4.63,5.01,23.45,23.68,18.84,27.0
-Host Glue Overhead,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,48.26,,,55.6
-Total Pipeline (In-Memory),1574.41,1401.96,2063.74,27.54,26.52,28.78,10.96,10.66,11.38,86.75,57.18,18.15,100.0

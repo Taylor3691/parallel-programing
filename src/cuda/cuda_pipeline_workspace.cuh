@@ -1,7 +1,12 @@
 /**
  * @file cuda_pipeline_workspace.cuh
  * @brief Reusable Device-Resident VRAM, Pinned Host RAM, Non-Blocking CUDA Streams, and Events for V2+.
- * @date 2026-12-02
+ * @authors Hoàng Ngọc (23120146), Hoàng Minh Trung (23122014)
+ * @date 2026-12-06
+ * @history
+ *   - 2026-12-02 | Hoàng Ngọc (23120146): Khởi tạo `GpuPipelineWorkspace`, `V2BranchWorkspace`, non-blocking CUDA streams và events cho V2.
+ *   - 2026-12-04 | Hoàng Minh Trung (23122014): Bổ sung buffer Stage 6 V3 (SMEM-transposed DT, 13 B/px canvas).
+ *   - 2026-12-06 | Hoàng Ngọc (23120146): Mở rộng buffer Radix Sort cho Stage 2 V4 (`d_radix_keys_*`, `d_noOneBefore`, `d_radix_block_sums`).
  */
 
 #pragma once

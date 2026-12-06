@@ -1,6 +1,7 @@
 /**
  * @file V2-device-stages.hpp
  * @brief Prototype declarations for V2 device-resident CUDA stage launchers (Stages 1 through 6).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

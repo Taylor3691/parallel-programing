@@ -1,163 +1,182 @@
-# CUDA Panorama Image Stitching
+# CUDA Panorama Image Stitching — CSC14120 Parallel Programming (Group 03)
 
-Dự án môn **CSC14120 - Parallel Programming** về xây dựng pipeline ghép hai ảnh có vùng chồng lấp thành một ảnh panorama. Mục tiêu chính là triển khai cùng một pipeline qua nhiều phiên bản, sau đó đo và phân tích hiệu năng giữa CPU, CUDA cơ bản và các phiên bản CUDA được tối ưu.
+Dự án môn **CSC14120 – Lập trình Song song** (Khoa Công nghệ Thông tin, Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM): xây dựng và tối ưu hóa theo lộ trình APOD pipeline ghép hai ảnh có vùng chồng lấp thành ảnh panorama hoàn chỉnh trên GPU NVIDIA bằng **CUDA C++17**, gồm phiên bản tuần tự chuẩn **V0 (CPU)** và **4 phiên bản CUDA (`V1`, `V2`, `V3`, `V4`)**.
 
-Stage 1 V0 đã có source, cấu hình, kiểm thử và notebook riêng; xem [hướng dẫn preprocessing](README_STAGE1.md).
+- **Nhóm thực hiện (Nhóm 03):**
+  - `23120146` — **Hoàng Ngọc**
+  - `23120165` — **Lê Đức Thành**
+  - `23122007` — **Nguyễn Tấn Hùng**
+  - `23122014` — **Hoàng Minh Trung**
+- **Báo cáo Final (Notebook đầy đủ kết quả & biểu đồ):** [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb)
+- **Dataset (`datasets/`):** Đã bao gồm sẵn trong repo khi `git clone` (bản sao tham khảo trên Google Drive: [Google Drive — datasets/](https://drive.google.com/drive/folders/1MuCBHI5fh7QiydnyyQKsaTzYCUOiIcCx?usp=sharing))
+- **Presentation Slides:** `[Chèn tên file / link slides đính kèm]`
+- **Presentation Video (YouTube Unlisted, 20–30 phút):** `Nộp đợt hoàn thiện`
 
-## Tổng quan project
+---
 
-Pipeline xử lý gồm sáu giai đoạn:
+## 1. Pipeline 6 Stage & Tham số cố định (`V0`–`V4`)
 
-1. **Preprocessing**: chuyển ảnh RGB sang grayscale và làm mượt bằng Gaussian blur.
-2. **Keypoint detection**: tìm các điểm đặc trưng góc bằng FAST.
-3. **Description**: tạo binary descriptor BRIEF-256 cho vùng lân cận của mỗi keypoint.
-4. **Matching**: tìm các cặp keypoint tương ứng giữa hai ảnh bằng Hamming distance và Lowe's ratio test.
-5. **Homography estimation**: ước lượng ma trận biến đổi phối cảnh 3x3 bằng RANSAC và 4-point DLT.
-6. **Warping and blending**: warp ảnh thứ hai vào hệ tọa độ của ảnh thứ nhất và blend vùng chồng lấp (đang hoàn thiện).
+Tất cả các phiên bản dùng **cùng thuật toán và tham số** để so sánh hiệu năng công bằng (*apples-to-apples*):
 
-Các stage 1-3 xử lý độc lập cho từng ảnh. Các stage 4-6 kết hợp dữ liệu của cả hai ảnh và sẽ được tối ưu song song hóa trên GPU bằng CUDA.
+| Stage | Phương pháp | Tham số cố định |
+| :--- | :--- | :--- |
+| **1. Preprocessing** | Grayscale BT.601 + Gaussian Blur $5\times 5$ | `0.299R + 0.587G + 0.114B`; $\sigma = 1.0$, biên `reflect-101` |
+| **2. Keypoint Detection** | FAST-9 + NMS $7\times 7$ + Top-$K$ | `threshold = 20`, `consecutive_pixels = 9`, `nms_radius = 3`, `max_keypoints = 5000` |
+| **3. Feature Description** | BRIEF-256 | `descriptor_bits = 256` (`8×uint32_t`), `patch_radius = 15`, `pattern_seed = 0x42524945u`, `Reject` |
+| **4. Feature Matching** | Brute-Force Hamming + Lowe's Ratio Test | `ratio_threshold = 0.75f`, `max_hamming_distance = 256`, `cross_check = false`, `sort_by_distance = true` |
+| **5. Homography Estimation** | RANSAC + 4-Point Normalized DLT (FP64) | `max_iterations = 1000`, `inlier_threshold = 3.0 * max(1.0, width_A / 1280.0)`, `seed = 42` |
+| **6. Warping & Blending** | Inverse Bilinear Warping + Separable L1 DT Feathering | `max_canvas_pixels = 200,000,000`, `--fmad=false` ở Stage 6 CUDA |
 
-## Mục tiêu các phiên bản
+---
 
-| Phiên bản | Tên | Yêu cầu kỹ thuật |
-|---|---|---|
-| **V0** | Sequential CPU | Triển khai đơn luồng C++ chuẩn của pipeline đã chọn làm baseline đối chiếu về tính đúng đắn và tốc độ (speedup). |
-| **V1** | Basic CUDA | Toàn bộ các stage chạy trên GPU bằng các kernel cơ bản (1 thread/pixel hoặc keypoint/match). |
-| **V2** | Optimized | Tối ưu hóa có định hướng từ profiling (bộ nhớ shared, kernel fusion, constant memory, texture). |
-| **V3, V4...** | Advanced Optimized | Tối ưu hóa sâu hơn (warp shuffle reduction, prefix-sum compaction, CUDA streams xử lý đồng thời hai ảnh). |
+## 2. Tổng quan 5 Phiên bản (`V0` + 4 Phiên bản CUDA `V1`–`V4`)
 
-Mọi phiên bản phải dùng cùng phương pháp, tham số và input để kết quả benchmark có thể so sánh công bằng. Output của các phiên bản CUDA phải được kiểm tra đối chiếu với V0.
+| Version | Tên | Chiến lược kỹ thuật chính | File mã nguồn chính | Kiểm chứng độ chính xác |
+| :--- | :--- | :--- | :--- | :--- |
+| **V0** | Sequential CPU | Triển khai C++17 đơn luồng tuần tự 6 stage làm baseline đối chiếu | [src/pipeline/v0_pipeline_runner.cpp](src/pipeline/v0_pipeline_runner.cpp) | `15/15` standard PASS (mốc đối chứng) |
+| **V1** | Basic CUDA | Toàn bộ 6 stage chạy trên GPU bằng kernel cơ bản (global memory, cấp phát/chép H2D-D2H rời từng stage) | [src/pipeline/v1_pipeline_runner.cpp](src/pipeline/v1_pipeline_runner.cpp) | `15/15` standard PASS (`MACE(V1, GT) = 2.52 px`) |
+| **V2** | System & Pipeline Opt | Buffer *device-resident* (`GpuPipelineWorkspace`), `PinnedBuffer`, 2 CUDA streams (`streamA`/`streamB`), 4-chunk async D2H | [src/pipeline/v2_pipeline_runner.cu](src/pipeline/v2_pipeline_runner.cu) | **Bit-exact 100%** với V1 (`max_px_diff = 0 px`, `PSNR = 99.99 dB`) |
+| **V3** | Memory Hierarchy & Fusion | S1 fused gray+blur-H Q8.8 + SMEM halo; S3 `__constant__` + `__ldg()` + `uint4`; S4 SMEM tiled B + `__popcll`; S6 Analytical A + SMEM-transposed DT + Fused Blend (`19 → 13 B/px`) | [src/pipeline/v3_pipeline_runner.cu](src/pipeline/v3_pipeline_runner.cu) | S3/S4/S6 **bit-exact** với V2; `15/15` standard PASS (`MACE = 4.06 px`) |
+| **V4** | Stage 2 SMEM + Scan Radix Sort | S2 SMEM Halo `22×22` (`v4_fast_score_smem_kernel`) + 1-Bit Counting Sort dùng Brent-Kung Parallel Scan (`V4-FAST.cu`, không dùng thư viện ngoài) | [src/pipeline/v4_pipeline_runner.cu](src/pipeline/v4_pipeline_runner.cu), [src/2-keypoint-detection/V4-FAST.cu](src/2-keypoint-detection/V4-FAST.cu) | **Bit-exact 100%** với V3 (`max_px_diff = 0 px`, `PSNR = 99.99 dB` trên `15/15` standard) |
 
-## Trạng thái hiện tại
+---
 
-- **Merged Stages 1–5 (V0 Sequential CPU)**:
-  - **Stage 1 (Preprocessing)**: Chuyển xám và làm mờ Gaussian (`V0PreprocessingController`).
-  - **Stage 2 (FAST Detection)**: Phát hiện keypoint FAST với NMS và Top-K (`V0FASTController`).
-  - **Stage 3 (BRIEF Description)**: Trích xuất vector nhị phân 256-bit xác định (`V0BriefController`).
-  - **Stage 4 (Hamming Matching)**: So khớp brute-force khoảng cách Hamming kết hợp Lowe's ratio test (`V0BruteMatchingController`).
-  - **Stage 5 (RANSAC Homography)**: Ước lượng ma trận Homography bằng RANSAC và giải hệ 4 điểm DLT (`V0HomographyController`).
-- **Core Pipeline & Benchmark Framework**:
-  - **Pipeline Abstraction (`src/pipeline/`)**: Định nghĩa giao diện `IPipelineRunner` thống nhất và hiện thực `V0PipelineRunner` chuỗi hóa các stage từ 1 đến 5, sẵn sàng tích hợp Stage 6 khi hoàn thiện.
-  - **Benchmark Harness (`src/benchmark/`)**: Quản lý đo đạc hiệu năng tuân thủ nghiêm ngặt Mục 4.2 của `Final.pdf`:
-    - Chạy 1 vòng warm-up (loại khỏi thống kê).
-    - Lặp $N$ lần đo có bấm giờ (mặc định 5 lần) bằng `std::chrono::high_resolution_clock`.
-    - Tách biệt hoàn toàn thời gian đọc/ghi đĩa khỏi pipeline time.
-    - Xuất bảng báo cáo chi tiết thời gian trung bình, thời gian tối thiểu của từng stage và tổng thời gian end-to-end.
-  - **Unified CLI Application (`./stitch`)**: Điều phối phiên bản và tham số chạy qua giao diện dòng lệnh.
-- **Bộ kiểm thử tự động (Unit Tests)**:
-  - `test_stage3`: 16/16 test case passed.
-  - `test_stage4`: 9/9 test case passed.
-  - `test_stage5`: 14/14 test case passed.
-  - `test_benchmark`: 11/11 test case passed (kiểm tra phân tích cú pháp CLI, xử lý lỗi, telemetry và thống kê benchmark).
+## 3. Yêu cầu phần cứng & phần mềm (Setup & Requirements)
 
-## Hướng dẫn biên dịch và thực thi
+- **GPU:** NVIDIA CUDA GPU (Compute Capability $\ge 6.0$; toàn bộ số liệu báo cáo đo trên **Google Colab Tesla T4 — 15360 MiB VRAM, `sm_75`**).
+- **Trình biên dịch & Build tools:**
+  - `CUDA Toolkit` 12.x / 13.0 (`nvcc`)
+  - `g++` $\ge 11$ (hỗ trợ C++17)
+  - `CMake` $\ge 3.18$ (khuyến nghị cài thêm `ninja-build` để biên dịch nhanh)
+  - **Không bắt buộc OpenCV cho phần C++:** dự án tự động dùng `stb_image` / `stb_image_write` tích hợp sẵn tại [src/third-party/](src/third-party/).
+- **Python (chạy notebook báo cáo & kiểm chứng):** Python $\ge 3.10$, cài thư viện qua [requirements.txt](requirements.txt).
+- **Profiling (tùy chọn):** `NVIDIA Nsight Systems` (`nsys`) để thu thập timeline và CUDA API/Kernel summary.
 
-### Yêu cầu môi trường
-- Trình biên dịch C++ hỗ trợ C++17 (`g++` hoặc `clang++`).
-- `cmake` (phiên bản $\ge 3.16$).
-- `OpenCV` (tùy chọn, tự động dùng thư viện fallback `stb_image` nếu không tìm thấy).
+---
 
-### Các bước biên dịch
+## 4. Hướng dẫn Biên dịch (Compilation Commands)
+
 ```bash
-# 1. Tạo thư mục build và cấu hình
-cmake -B build -S .
+# 1. Cài đặt thư viện Python (nếu chạy notebook/script phân tích)
+pip install -r requirements.txt
 
-# 2. Biên dịch toàn bộ project
-cmake --build build -j
+# 2. Cấu hình CMake ở chế độ Release (ví dụ Tesla T4: CMAKE_CUDA_ARCHITECTURES=75)
+cmake -S . -B build-release \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=75 \
+  -G Ninja
+
+# 3. Biên dịch chương trình chính ./stitch và các bộ kiểm thử tự động
+cmake --build build-release --target \
+  stitch \
+  test_benchmark \
+  test_cuda_foundation \
+  test_v2_pipeline \
+  test_v3_pipeline \
+  test_v4_pipeline \
+  -j
 ```
 
-### Chạy các bộ kiểm thử
-```bash
-# Chạy bộ test tích hợp Pipeline & Benchmark
-./build/test_benchmark
+*(Lưu ý: Trên GPU kiến trúc khác, thay `75` bằng Compute Capability tương ứng, ví dụ `86` cho RTX 30xx hoặc `89` cho RTX 40xx.)*
 
-# Chạy các bộ unit test từng stage
-./build/test_stage3
-./build/test_stage4
-./build/test_stage5
+---
+
+## 5. Hướng dẫn Thực thi & Kiểm thử (Execution Instructions)
+
+### 5.1. Chạy chương trình hợp nhất `./stitch`
+
+Cú pháp:
+
+```bash
+./build-release/stitch <left_image> <right_image> <output_image> --version <0|1|2|3|4> [--runs N]
 ```
 
-### Chạy chương trình Panorama Benchmark (`./stitch`)
-Cú pháp theo yêu cầu đề bài:
+Ví dụ chạy trên cặp ảnh 4K `site_01_pair_01` (`3840×2160`) qua cả 5 phiên bản (1 lượt warm-up + 5 lượt đo):
+
 ```bash
-./build/stitch <left_image> <right_image> <output_image> --version <0|1|2|...> [--runs N]
+mkdir -p output/demo
+
+# V0: Sequential CPU
+./build-release/stitch \
+  datasets/processed/large/standard/site_01_pair_01_left_3840x2160.jpg \
+  datasets/processed/large/standard/site_01_pair_01_right_3840x2160.jpg \
+  output/demo/site01_v0.jpg --version 0 --runs 5
+
+# V1..V4: Basic CUDA -> Optimized CUDA
+for v in 1 2 3 4; do
+  ./build-release/stitch \
+    datasets/processed/large/standard/site_01_pair_01_left_3840x2160.jpg \
+    datasets/processed/large/standard/site_01_pair_01_right_3840x2160.jpg \
+    "output/demo/site01_v${v}.jpg" --version "$v" --runs 5
+done
 ```
 
-- `<left_image>`: Đường dẫn ảnh RGB bên trái (Ảnh A, hệ quy chiếu chuẩn).
-- `<right_image>`: Đường dẫn ảnh RGB bên phải (Ảnh B, cần warp vào A).
-- `<output_image>`: Đường dẫn lưu ảnh kết quả (ví dụ `.jpg`, `.png`).
-- `--version <V>`: Chọn phiên bản (hiện tại hỗ trợ `0` cho V0 Sequential CPU).
-- `[--runs N]`: Số lần chạy đo đạc lấy trung bình (mặc định: `5`).
+### 5.2. Chạy bộ kiểm thử tự động & Profiling `nsys`
 
-**Ví dụ chạy thực tế trên dataset:**
 ```bash
-./build/stitch \
-    data/processed/small/standard/site_03_pair_01_left_1280x720.jpg \
-    data/processed/small/standard/site_03_pair_01_right_1280x720.jpg \
-    output/panorama_site03.jpg \
-    --version 0 \
-    --runs 5
+./build-release/test_benchmark
+./build-release/test_cuda_foundation
+./build-release/test_v2_pipeline
+./build-release/test_v3_pipeline
+./build-release/test_v4_pipeline
+
+# Profiling Nsight Systems trên cặp 4K (ví dụ V4)
+nsys profile --force-overwrite=true --stats=true -o output/demo/v4_4k \
+  ./build-release/stitch \
+  datasets/processed/large/standard/site_01_pair_01_left_3840x2160.jpg \
+  datasets/processed/large/standard/site_01_pair_01_right_3840x2160.jpg \
+  output/demo/v4_4k.jpg --version 4 --runs 2
 ```
 
-## Cấu trúc thư mục
+### 5.3. Chạy toàn bộ Báo cáo trên Google Colab
+
+Mở [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb) trên Google Colab (Runtime GPU **T4**) và chọn **`Runtime → Run all`**.
+
+---
+
+## 6. Kết quả đầu ra kỳ vọng (Expected Outputs)
+
+1. **Console & JSON đi kèm (`<output_image>.json`):**
+   - In bảng phân rã chi tiết từng stage (`Stage 1`–`6`), `Host-Device Transfer`, `Host Glue Overhead`, `Total Processing Time` (trung bình/min/max qua `N` lượt chạy, tách biệt khỏi `io_read_ms` và `io_write_ms`), kèm số lượng keypoint, inliers và ma trận homography $3\times 3$.
+   - Xuất ảnh panorama `<output_image>` và file thống kê `<output_image>.json`.
+2. **Kết quả thực đo chuẩn trên `Tesla T4` (`sm_75`, trung bình 5 cặp `standard`, `--runs 5`):**
+
+| Độ phân giải | V0 CPU (ms) | V1 Basic (ms) | V2 System (ms) | V3 MemOpt (ms) | V4 AlgoOpt (ms) | Best Speedup vs V0 | Best FPS |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Small (`1280×720`)** | 1090.58 | 49.75 (`21.92×`) | 11.88 (`91.82×`) | **9.02** (`120.85×`) | 9.40 (`116.02×`) | **120.85×** (V3) | **110.8** |
+| **Medium (`1920×1080`)** | 1887.95 | 95.57 (`19.75×`) | 20.95 (`90.13×`) | **17.22** (`109.62×`) | 18.72 (`100.83×`) | **109.62×** (V3) | **58.1** |
+| **Large (`3840×2160`)** | 5585.18 | 323.58 (`17.26×`) | 69.22 (`80.69×`) | 57.00 (`97.98×`) | **56.26** (`99.27×`) | **99.27×** (V4) | **17.8** |
+
+- **Kiểm chứng tính đúng đắn:** `V2` khớp bit-exact 100% với `V1`, `V4` khớp bit-exact 100% với `V3` (`max_px_diff = 0 px`, `min_PSNR = 99.99 dB` trên `15/15` cặp `standard`).
+
+---
+
+## 7. Cấu trúc thư mục
 
 ```text
-image-stitching/
+parallel-programing/
 |-- CMakeLists.txt
 |-- README.md
-|-- PROJECT_PLAN.md
-|-- configs/
-|-- data/
-|-- documents/
-|   |-- proposal/
-|   |-- report/
-|   `-- requirements/
-|       |-- Final.pdf
-|       `-- MidTerm.pdf
+|-- requirements.txt
+|-- datasets/                        # 8 cặp ảnh gốc & 24 test cases (Small/Medium/Large) + GT + SHA-256
+|-- notebooks/
+|   |-- Group03_Final_Report.ipynb   # Báo cáo Final hoàn chỉnh (đã chạy đầy đủ output V0-V4 trên T4)
+|   `-- V1_T4_experiment.ipynb .. V4_T4_experiment.ipynb
 |-- src/
-|   |-- 1-preprocessing/              # Stage 1: Grayscale & Gaussian Blur
-|   |-- 2-keypoint-detection/         # Stage 2: FAST Keypoint Detection
-|   |-- 3-description/                # Stage 3: BRIEF Feature Description
-|   |-- 4-matching/                   # Stage 4: Brute-Force Feature Matching
-|   |-- 5-homography-estimation/      # Stage 5: RANSAC Homography Estimation
-|   |-- 6-warping-blending/           # Stage 6: Warping & Blending (In progress)
-|   |-- base/                         # Xử lý ảnh cơ bản (ColorImage, GrayImage)
-|   |-- include/                      # Headers chung và interface Service
-|   |-- pipeline/                     # Pipeline Runner & Interfaces (V0, V1, ...)
-|   |   |-- ipipeline_runner.hpp
-|   |   |-- pipeline_types.hpp
-|   |   |-- v0_pipeline_runner.hpp
-|   |   `-- v0_pipeline_runner.cpp
-|   |-- benchmark/                    # Benchmark Harness & CLI argument parser
-|   |   |-- cli_options.hpp
-|   |   |-- benchmark_harness.hpp
-|   |   `-- benchmark_harness.cpp
-|   `-- main.cpp                      # Điểm vào chính của CLI ./stitch
-|-- tests/
-|   |-- test_stage3.cpp
-|   |-- test_stage4.cpp
-|   |-- test_stage5.cpp
-|   `-- test_benchmark.cpp            # Kiểm thử tích hợp CLI và Benchmark Harness
-`-- .gitignore
+|   |-- 1-preprocessing/             # Stage 1: V0, V1, V3 (SMEM halo + Q8.8)
+|   |-- 2-keypoint-detection/        # Stage 2: V0, V1, V4 (SMEM Halo 22x22 + 1-Bit Scan Radix Sort)
+|   |-- 3-description/               # Stage 3: V0, V1, V3 (__constant__ + __ldg() + uint4)
+|   |-- 4-matching/                  # Stage 4: V0, V1, V3 (SMEM tiled B + __popcll)
+|   |-- 5-homography-estimation/     # Stage 5: V0, V1 (RANSAC + 4-pt Normalized DLT FP64)
+|   |-- 6-warping-blending/          # Stage 6: V0, V1, V2, V3 (Analytical A + SMEM-transposed DT + Fused Blend)
+|   |-- base/                        # ColorImage, GrayImage, image I/O
+|   |-- benchmark/                   # BenchmarkHarness & CLI options
+|   |-- cuda/                        # GpuPipelineWorkspace, PinnedBuffer, device types
+|   |-- include/                     # Headers & stage service interfaces
+|   |-- pipeline/                    # V0..V4 PipelineRunner & V2 stage launchers
+|   |-- third-party/                 # stb_image / stb_image_write
+|   |-- utils/                       # final_report_utils.py & Python analysis helpers
+|   `-- main.cpp                     # Unified CLI ./stitch
+|-- tests/                           # Unit & E2E verification tests (test_v2..v4_pipeline, test_benchmark, ...)
+`-- tools/                           # Dataset & experiment helper scripts
 ```
-
-## Kế hoạch triển khai
-
-1. Hoàn thiện V0 trên CPU cho đủ sáu stage và tạo panorama mẫu.
-2. Cố định dataset, tham số và cách đo thời gian.
-3. Triển khai V1 bằng các CUDA kernel cơ bản.
-4. Đo từng stage để xác định bottleneck.
-5. Triển khai V2 và V3, mỗi phiên bản tập trung vào một nhóm tối ưu có bằng chứng profiling.
-6. Kiểm tra độ tương đồng output giữa các phiên bản.
-7. Chạy benchmark tối thiểu năm lần cho mỗi version và ba resolution.
-8. Hoàn thiện notebook report, biểu đồ speedup, results gallery, failure analysis và tài liệu nộp bài.
-
-## Dataset và benchmark
-
-Dataset hiện có **8 cặp** tại các vị trí do người chụp đặt tên: **5 standard, 3 challenging**, gồm 16 ảnh raw nguyên byte và 48 ảnh processed. [Metadata](data/metadata.csv) có 24 dòng theo cặp × resolution. Xem nhanh các cặp ảnh trong [contact sheet](data/contact_sheet.jpg).
-
-Mỗi cặp được crop giữa theo tỉ lệ 16:9 và resize thành small `1280x720`, medium `1920x1080`, large `3840x2160`. Cặp site 08 chụp dọc nên bản large được phóng 1.25 lần. `overlap_note` chỉ ghi một tỷ lệ phần trăm chung cho cả hai ảnh.
-
-Xem [data/README.md](data/README.md) để đọc cách chuẩn hóa ảnh, kiểm tra SHA-256 và sử dụng đường dẫn trong metadata. Việc đăng ký site và họ tên/MSSV người phụ trách dataset cần nhóm bổ sung trước khi nộp. Panorama và timing được tạo từ chương trình stitching của nhóm.
-
-Benchmark cần ghi nhận GPU, version, resolution, thời gian từng stage, tổng kernel time, host-device transfer time, end-to-end time, average và minimum khi cần. Không tính thời gian đọc và ghi file vào pipeline.

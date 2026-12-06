@@ -1,8 +1,11 @@
 /**
  * @file V0-FAST.hpp
  * @brief Header declarations for Stage 2 FAST corner detection, FASTConfig, and Keypoint.
- * @authors Hoàng Ngọc (23120146)
- * @date 2026-10-24
+ * @authors Hoàng Ngọc (23120146), Lê Đức Thành (23120165)
+ * @date 2026-10-26
+ * @history
+ *   - 2026-10-24 | Hoàng Ngọc (23120146): Định nghĩa `FASTConfig`, `Keypoint`, `Stage2Input`, `Stage2Output` và `V0FASTController`.
+ *   - 2026-10-26 | Lê Đức Thành (23120165): Chuẩn hóa metadata tác giả và mô tả đầu file.
  */
 
 #pragma once

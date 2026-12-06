@@ -1,6 +1,7 @@
 /**
  * @file cuda_pinned_buffer.cuh
  * @brief RAII page-locked (pinned) host memory buffer (PinnedBuffer<T>) for high-bandwidth async DMA.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

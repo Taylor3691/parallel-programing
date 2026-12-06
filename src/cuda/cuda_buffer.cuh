@@ -1,6 +1,7 @@
 /**
  * @file cuda_buffer.cuh
  * @brief RAII 1D GPU global memory buffer (DeviceBuffer<T>) integrated with FlatImage and CudaEventTimer.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-11-29
  */
 
