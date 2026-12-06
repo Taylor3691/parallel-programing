@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -138,6 +139,50 @@ def load_dataset_pairs(work_root: Path, include_challenging: bool = True) -> lis
     return pairs
 
 
+_TEXT_CHECKSUM_EXTS = {".json", ".csv", ".md", ".txt"}
+
+
+def _verify_dataset_checksums(ds_dir: Path) -> None:
+    """Verify datasets/checksums.sha256 (exact for binary files; LF/CRLF-tolerant for text files)."""
+    manifest = ds_dir / "checksums.sha256"
+    if not manifest.exists():
+        return
+    exact_ok = 0
+    norm_ok = 0
+    failed: list[str] = []
+    for ln in manifest.read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        parts = ln.split(None, 1)
+        if len(parts) != 2:
+            continue
+        expected, rel = parts[0].lower(), parts[1].lstrip("*")
+        fpath = ds_dir / rel
+        if not fpath.exists():
+            failed.append(f"{rel}: MISSING")
+            continue
+        raw = fpath.read_bytes()
+        if hashlib.sha256(raw).hexdigest() == expected:
+            exact_ok += 1
+            continue
+        if fpath.suffix.lower() in _TEXT_CHECKSUM_EXTS:
+            lf_bytes = raw.replace(b"\r\n", b"\n")
+            crlf_bytes = lf_bytes.replace(b"\n", b"\r\n")
+            if (
+                hashlib.sha256(lf_bytes).hexdigest() == expected
+                or hashlib.sha256(crlf_bytes).hexdigest() == expected
+            ):
+                norm_ok += 1
+                continue
+        failed.append(f"{rel}: FAILED")
+    total = exact_ok + norm_ok + len(failed)
+    print(f"[Dataset SHA-256] {exact_ok + norm_ok}/{total} OK ({exact_ok} exact, {norm_ok} text LF/CRLF normalized)")
+    if failed:
+        print("\n".join(failed[:10]))
+        raise AssertionError(f"Dataset SHA-256 checksum verification failed ({len(failed)} mismatches)!")
+
+
 def setup_and_build(
     work_root: Path,
     runs: int = 5,
@@ -198,14 +243,7 @@ def setup_and_build(
         f"Missing datasets/metadata.csv or datasets/processed/ in {ds_dir}."
     )
 
-    if shutil.which("sha256sum") and (work_root / "datasets/checksums.sha256").exists():
-        rc_sha, sha_out = sh(["sha256sum", "-c", "checksums.sha256"], cwd=work_root / "datasets")
-        sha_lines = [ln for ln in sha_out.splitlines() if ln.strip()]
-        ok_count = sum(1 for ln in sha_lines if ln.endswith(": OK"))
-        print(f"[Dataset SHA-256] exit={rc_sha} ({ok_count}/{len(sha_lines)} OK)")
-        if sha_lines:
-            print("\n".join(sha_lines[-5:]))
-        assert rc_sha == 0, "Dataset SHA-256 checksum verification failed!"
+    _verify_dataset_checksums(ds_dir)
 
     out_root = work_root / "output" / "final_report"
     out_root.mkdir(parents=True, exist_ok=True)
