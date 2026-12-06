@@ -1,6 +1,7 @@
 /**
  * @file v2_pipeline_runner.cu
  * @brief V2 Device-Resident, Pinned-Memory, 2-Stream CUDA pipeline runner implementation.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

@@ -1,6 +1,7 @@
 /**
  * @file v4_pipeline_runner_stub.cpp
  * @brief CPU-only stub for V4PipelineRunner when built without CUDA support (HAVE_CUDA=0).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
 

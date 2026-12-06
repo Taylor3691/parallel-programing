@@ -1,6 +1,7 @@
 /**
  * @file cuda_runtime_info_stub.cpp
  * @brief CPU-only fallback for GPU runtime queries (compiled when HAVE_CUDA=0).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-11-29
  */
 

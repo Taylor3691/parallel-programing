@@ -2,6 +2,7 @@
 @file final_report_utils.py
 @brief Helper utilities for Group03_Final_Report.ipynb (setup, CMake Release build,
        V0-V4 benchmark execution, GT/parity verification, nsys profiling, charts & galleries).
+@authors Hoàng Ngọc (23120146)
 @date 2026-12-06
 """
 from __future__ import annotations

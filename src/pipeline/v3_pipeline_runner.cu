@@ -2,6 +2,7 @@
  * @file v3_pipeline_runner.cu
  * @brief V3 Memory-Optimized CUDA pipeline runner implementation
  *        (V3 Stages 1, 3, 4, 6 + V2 Stages 2, 5 on 2-stream, pinned, device-resident workspace).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-05
  */
 

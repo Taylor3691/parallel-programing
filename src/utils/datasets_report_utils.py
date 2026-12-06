@@ -2,7 +2,8 @@
 @file datasets_report_utils.py
 @brief Utilities for inspecting, benchmarking V0, evaluating Ground Truth metrics,
        and visualizing reports on the synthetic Ground Truth dataset (`datasets/`).
-@date 2026-11-29
+@authors Hoàng Ngọc (23120146)
+@date 2026-11-30
 
 Dùng trong báo cáo thực nghiệm V0 trên bộ dữ liệu `datasets/` (Synthetic Ground Truth),
 giữ cấu trúc bảng/biểu đồ đồng nhất với `Group03_Midterm.ipynb` với đúng 3 kích thước cặp

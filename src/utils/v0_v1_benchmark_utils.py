@@ -2,6 +2,7 @@
 @file v0_v1_benchmark_utils.py
 @brief Utilities for loading, verifying, analyzing, and visualizing V0 vs V1
        end-to-end benchmark results on a single GPU (e.g., RTX 4050, Tesla T4).
+@authors Hoàng Ngọc (23120146)
 @date 2026-12-02
 """
 from __future__ import annotations

@@ -3,6 +3,7 @@
  * @brief V4 Algorithmic CUDA pipeline runner implementation
  *        (V4 Stage 2 SMEM Halo FAST-9 + 1-Bit Radix Sort via Blelloch Scan `noOneBefore`,
  *        combined with V3 Stages 1, 3, 4, 6 & V2 Stage 5 on 2-stream, pinned, device-resident workspace).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
 

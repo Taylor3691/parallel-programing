@@ -2,6 +2,7 @@
  * @file v4_pipeline_runner.hpp
  * @brief Pure C++17 declarations for V4 Algorithmic CUDA pipeline runner
  *        (Stage 2 SMEM Halo FAST-9 + GPU 1-Bit Radix Sort via Blelloch Scan `noOneBefore`).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-06
  */
 

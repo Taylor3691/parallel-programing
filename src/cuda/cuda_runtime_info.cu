@@ -1,6 +1,7 @@
 /**
  * @file cuda_runtime_info.cu
  * @brief CUDA runtime device query implementation (compiled when HAVE_CUDA=1).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-11-29
  */
 

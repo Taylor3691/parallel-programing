@@ -1,6 +1,7 @@
 /**
  * @file v1_pipeline_runner.hpp
  * @brief Declarations for V1 Basic CUDA pipeline runner chaining all 6 GPU stages.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

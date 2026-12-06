@@ -1,6 +1,7 @@
 /**
  * @file flat_image.cpp
  * @brief Implementation of contiguous 1D row-major flat buffer containers and 2D <-> 1D conversions.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-11-29
  */
 

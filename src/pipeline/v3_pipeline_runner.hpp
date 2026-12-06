@@ -2,6 +2,7 @@
  * @file v3_pipeline_runner.hpp
  * @brief Pure C++17 declarations for V3 Memory-Optimized CUDA pipeline runner
  *        (SMEM Tiling + Coalesced Transposed DT + Constant Memory + Kernel Fusion).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-05
  */
 

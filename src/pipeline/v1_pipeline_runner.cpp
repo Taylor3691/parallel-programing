@@ -1,6 +1,7 @@
 /**
  * @file v1_pipeline_runner.cpp
  * @brief Basic CUDA V1 pipeline runner chaining all 6 GPU stages with identical parameters to V0.
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

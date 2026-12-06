@@ -2,6 +2,7 @@
 @file t4_experiment_utils.py
 @brief Unified Tesla T4 Colab experiment utilities shared across V1_T4_experiment.ipynb,
        V2_T4_experiment.ipynb, V3_T4_experiment.ipynb, and tools/run_all_t4_experiments.py.
+@authors Hoàng Ngọc (23120146)
 @date 2026-12-05
 """
 from __future__ import annotations

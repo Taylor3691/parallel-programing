@@ -2,6 +2,7 @@
  * @file v2_pipeline_runner.hpp
  * @brief Pure C++17 declarations for V2 Optimized CUDA pipeline runner
  *        (Device-Resident VRAM Workspace + Pinned Host Memory + 2 Non-Blocking CUDA Streams).
+ * @authors Hoàng Ngọc (23120146)
  * @date 2026-12-02
  */
 

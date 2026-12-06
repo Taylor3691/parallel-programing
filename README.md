@@ -8,8 +8,8 @@ Dự án môn **CSC14120 – Lập trình Song song** (Khoa Công nghệ Thông 
   - `23122007` — **Nguyễn Tấn Hùng**
   - `23122014` — **Hoàng Minh Trung**
 - **Báo cáo Final (Notebook đầy đủ kết quả & biểu đồ):** [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb)
-- **Dataset (`datasets/`):** Đã bao gồm sẵn trong repo khi `git clone` (bản sao tham khảo trên Google Drive: [Google Drive — datasets/](https://drive.google.com/drive/folders/1MuCBHI5fh7QiydnyyQKsaTzYCUOiIcCx?usp=sharing))
-- **Presentation Slides:** `[Chèn tên file / link slides đính kèm]`
+- **Dataset (`datasets/`):** Không lưu trực tiếp trên Git để giữ repo gọn nhẹ; tự động tải và kiểm tra SHA-256 (`132/132`) qua `python tools/colab_setup.py --project-root .` (bản sao tham khảo trên Google Drive: [Google Drive — datasets/](https://drive.google.com/drive/folders/1MuCBHI5fh7QiydnyyQKsaTzYCUOiIcCx?usp=sharing))
+- **Presentation Slides:** [Canva Slides (16 trang, 16:9)](https://www.canva.com/d/VfmdNWc7YvEacZA)
 - **Presentation Video (YouTube Unlisted, 20–30 phút):** `Nộp đợt hoàn thiện`
 
 ---
@@ -36,8 +36,8 @@ Tất cả các phiên bản dùng **cùng thuật toán và tham số** để s
 | **V0** | Sequential CPU | Triển khai C++17 đơn luồng tuần tự 6 stage làm baseline đối chiếu | [src/pipeline/v0_pipeline_runner.cpp](src/pipeline/v0_pipeline_runner.cpp) | `15/15` standard PASS (mốc đối chứng) |
 | **V1** | Basic CUDA | Toàn bộ 6 stage chạy trên GPU bằng kernel cơ bản (global memory, cấp phát/chép H2D-D2H rời từng stage) | [src/pipeline/v1_pipeline_runner.cpp](src/pipeline/v1_pipeline_runner.cpp) | `15/15` standard PASS (`MACE(V1, GT) = 2.52 px`) |
 | **V2** | System & Pipeline Opt | Buffer *device-resident* (`GpuPipelineWorkspace`), `PinnedBuffer`, 2 CUDA streams (`streamA`/`streamB`), 4-chunk async D2H | [src/pipeline/v2_pipeline_runner.cu](src/pipeline/v2_pipeline_runner.cu) | **Bit-exact 100%** với V1 (`max_px_diff = 0 px`, `PSNR = 99.99 dB`) |
-| **V3** | Memory Hierarchy & Fusion | S1 fused gray+blur-H Q8.8 + SMEM halo; S3 `__constant__` + `__ldg()` + `uint4`; S4 SMEM tiled B + `__popcll`; S6 Analytical A + SMEM-transposed DT + Fused Blend (`19 → 13 B/px`) | [src/pipeline/v3_pipeline_runner.cu](src/pipeline/v3_pipeline_runner.cu) | S3/S4/S6 **bit-exact** với V2; `15/15` standard PASS (`MACE = 4.06 px`) |
-| **V4** | Stage 2 SMEM + Scan Radix Sort | S2 SMEM Halo `22×22` (`v4_fast_score_smem_kernel`) + 1-Bit Counting Sort dùng Brent-Kung Parallel Scan (`V4-FAST.cu`, không dùng thư viện ngoài) | [src/pipeline/v4_pipeline_runner.cu](src/pipeline/v4_pipeline_runner.cu), [src/2-keypoint-detection/V4-FAST.cu](src/2-keypoint-detection/V4-FAST.cu) | **Bit-exact 100%** với V3 (`max_px_diff = 0 px`, `PSNR = 99.99 dB` trên `15/15` standard) |
+| **V3** | Memory Hierarchy & Fusion (**Nhanh nhất**) | S1 fused gray+blur-H Q8.8 + SMEM halo; S3 `__constant__` + `__ldg()` + `uint4`; S4 SMEM tiled B + `__popcll`; S6 Analytical A + SMEM-transposed DT + Fused Blend (`19 → 13 B/px`) | [src/pipeline/v3_pipeline_runner.cu](src/pipeline/v3_pipeline_runner.cu) | S3/S4/S6 **bit-exact** với V2; `15/15` standard PASS (`MACE = 4.06 px`); nhanh nhất cả 3 độ phân giải (`8.74 / 15.99 / 54.62 ms`) |
+| **V4** | Stage 2 SMEM + Scan Radix Sort | S2 SMEM Halo `22×22` (`v4_fast_score_smem_kernel`) + 1-Bit Counting Sort dùng Brent-Kung Parallel Scan (`V4-FAST.cu`, không dùng thư viện ngoài) | [src/pipeline/v4_pipeline_runner.cu](src/pipeline/v4_pipeline_runner.cu), [src/2-keypoint-detection/V4-FAST.cu](src/2-keypoint-detection/V4-FAST.cu) | **Bit-exact 100%** với V3 (`max_px_diff = 0 px`, `PSNR = 99.99 dB` trên `15/15` standard); bộc lộ đánh đổi launch overhead (`582 → 729`) vs Turing L1 cache |
 
 ---
 
@@ -47,9 +47,9 @@ Tất cả các phiên bản dùng **cùng thuật toán và tham số** để s
 - **Trình biên dịch & Build tools:**
   - `CUDA Toolkit` 12.x / 13.0 (`nvcc`)
   - `g++` $\ge 11$ (hỗ trợ C++17)
-  - `CMake` $\ge 3.18$ (khuyến nghị cài thêm `ninja-build` để biên dịch nhanh)
+  - `CMake` $\ge 3.16$ (khuyến nghị cài thêm `ninja-build` để biên dịch nhanh)
   - **Không bắt buộc OpenCV cho phần C++:** dự án tự động dùng `stb_image` / `stb_image_write` tích hợp sẵn tại [src/third-party/](src/third-party/).
-- **Python (chạy notebook báo cáo & kiểm chứng):** Python $\ge 3.10$, cài thư viện qua [requirements.txt](requirements.txt).
+- **Python (chạy notebook báo cáo & tải dataset):** Python $\ge 3.10$, cài thư viện qua [requirements.txt](requirements.txt); script [tools/colab_setup.py](tools/colab_setup.py) dùng `gdown` để tải & giải nén `datasets/`.
 - **Profiling (tùy chọn):** `NVIDIA Nsight Systems` (`nsys`) để thu thập timeline và CUDA API/Kernel summary.
 
 ---
@@ -60,13 +60,16 @@ Tất cả các phiên bản dùng **cùng thuật toán và tham số** để s
 # 1. Cài đặt thư viện Python (nếu chạy notebook/script phân tích)
 pip install -r requirements.txt
 
-# 2. Cấu hình CMake ở chế độ Release (ví dụ Tesla T4: CMAKE_CUDA_ARCHITECTURES=75)
+# 2. Tải và giải nén datasets/ (132 files) nếu chưa có
+python tools/colab_setup.py --project-root .
+
+# 3. Cấu hình CMake ở chế độ Release (ví dụ Tesla T4: CMAKE_CUDA_ARCHITECTURES=75; bỏ qua cờ này để dùng native)
 cmake -S . -B build-release \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_ARCHITECTURES=75 \
   -G Ninja
 
-# 3. Biên dịch chương trình chính ./stitch và các bộ kiểm thử tự động
+# 4. Biên dịch chương trình chính ./stitch (CMake tự động copy ./stitch về thư mục gốc repo) và các bộ kiểm thử tự động
 cmake --build build-release --target \
   stitch \
   test_benchmark \
@@ -130,7 +133,7 @@ nsys profile --force-overwrite=true --stats=true -o output/demo/v4_4k \
 
 ### 5.3. Chạy toàn bộ Báo cáo trên Google Colab
 
-Mở [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb) trên Google Colab (Runtime GPU **T4**) và chọn **`Runtime → Run all`**.
+Mở [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb) trên Google Colab (Runtime GPU **T4**) và chọn **`Runtime → Run all`**. Cell 1 sẽ tự động tải [tools/colab_setup.py](tools/colab_setup.py) để clone repo, tải `datasets/` (`132/132` SHA-256 verified), rồi biên dịch Release và benchmark toàn bộ `V0–V4` + profiling `nsys` trong cùng một phiên T4 sạch.
 
 ---
 
@@ -147,7 +150,8 @@ Mở [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb
 | **Medium (`1920×1080`)** | 1678.85 | 89.09 (`18.84×`) | 21.66 (`77.52×`) | **15.99** (`104.96×`) | 19.67 (`85.34×`) | **104.96×** (V3) | **62.5** |
 | **Large (`3840×2160`)** | 5240.02 | 296.89 (`17.65×`) | 70.64 (`74.18×`) | **54.62** (`95.94×`) | 56.88 (`92.13×`) | **95.94×** (V3) | **18.3** |
 
-- **Kiểm chứng tính đúng đắn:** `V2` khớp bit-exact 100% với `V1`, `V4` khớp bit-exact 100% với `V3` (`max_px_diff = 0 px`, `min_PSNR = 99.99 dB` trên `15/15` cặp `standard`).
+- **Kiểm chứng tính đúng đắn & Failure Case:** `V2` khớp bit-exact 100% với `V1`, `V4` khớp bit-exact 100% với `V3` (`max_px_diff = 0 px`, `min_PSNR = 99.99 dB` trên `15/15` cặp `standard`). Độ chính xác `15/15` cặp `standard` đạt PASS với `MACE(V0, GT) = 3.01 px`, `MACE(V1/V2, GT) = 2.52 px`, `MACE(V3/V4, GT) = 4.06 px`. Trường hợp lỗi dự kiến `large/challenging/site_06_pair_01` do ngược sáng/flare trực diện + overlap `25.9%` khiến ảnh phải chỉ còn `109` keypoints.
+- **Phân tích `nsys` & Overhead @ 4K (`site_01_pair_01`):** V1 chịu `78.0%` overhead (`132× cudaMalloc = 199.85 ms`, `102× cudaMemcpyAsync` với `399.43 MB` H2D + `177.02 MB` D2H) → V2 giảm `4.20×` Wall Time (`cudaMalloc 2.00 ms`, PCIe `-5.65×`, Host Glue `-15.37×`) → V3 giảm `1.40×` tổng GPU kernel time (`277.07 → 197.95 ms`) và `-31.6%` đỉnh VRAM Stage 6 (`19 → 13 B/px`) → V4 bit-exact với V3 (`cudaLaunchKernel` tăng `582 → 729` do `34–36` bit passes).
 
 ---
 
@@ -158,10 +162,11 @@ parallel-programing/
 |-- CMakeLists.txt
 |-- README.md
 |-- requirements.txt
-|-- datasets/                        # 8 cặp ảnh gốc & 24 test cases (Small/Medium/Large) + GT + SHA-256
+|-- datasets/                        # 8 cặp ảnh gốc & 24 test cases + GT + SHA-256 (tải tự động qua tools/colab_setup.py, không lưu trên Git)
+|-- documents/
+|   `-- report/assets/v2/            # Ảnh timeline tham chiếu Nsight Systems (v1-timeline, v2-timeline, v2-2-stream-concurrency)
 |-- notebooks/
-|   |-- Group03_Final_Report.ipynb   # Báo cáo Final hoàn chỉnh (đã chạy đầy đủ output V0-V4 trên T4)
-|   `-- V1_T4_experiment.ipynb .. V4_T4_experiment.ipynb
+|   `-- Group03_Final_Report.ipynb   # Báo cáo Final hoàn chỉnh (đã chạy đầy đủ output V0-V4 trên T4)
 |-- src/
 |   |-- 1-preprocessing/             # Stage 1: V0, V1, V3 (SMEM halo + Q8.8)
 |   |-- 2-keypoint-detection/        # Stage 2: V0, V1, V4 (SMEM Halo 22x22 + 1-Bit Scan Radix Sort)
@@ -178,5 +183,5 @@ parallel-programing/
 |   |-- utils/                       # final_report_utils.py & Python analysis helpers
 |   `-- main.cpp                     # Unified CLI ./stitch
 |-- tests/                           # Unit & E2E verification tests (test_v2..v4_pipeline, test_benchmark, ...)
-`-- tools/                           # Dataset & experiment helper scripts
+`-- tools/                           # colab_setup.py, run_all_t4_experiments.py & các script hỗ trợ dataset/benchmark
 ```
