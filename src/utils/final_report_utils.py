@@ -307,7 +307,7 @@ def setup_and_build(
 
 def show_dataset_overview(ctx: ReportContext) -> None:
     """Display datasets/metadata.csv summary table and contact_sheet.jpg."""
-    display(Markdown(f"**Google Drive Dataset (`datasets/`):** [{DATASET_DRIVE_URL}]({DATASET_DRIVE_URL})"))
+    display(Markdown(f"**Bộ dữ liệu (`datasets/` đã có sẵn khi clone repo GitHub; link Google Drive tham khảo):** [{DATASET_DRIVE_URL}]({DATASET_DRIVE_URL})"))
     meta_df = pd.read_csv(ctx.work_root / "datasets" / "metadata.csv")
     display(meta_df[["pair_id", "category", "site", "size", "resolution", "overlap_note", "difficulty_level"]])
     cs_path = ctx.work_root / "datasets" / "contact_sheet.jpg"
@@ -446,7 +446,10 @@ def run_stitch(ctx: ReportContext, pair: dict[str, Any], version: int) -> dict[s
         rc, log_txt = sh(cmd, cwd=ctx.work_root)
         success = (rc == 0 and out_json.exists())
         err_msg = "" if success else (log_txt.splitlines()[-1] if log_txt else f"exit={rc}")
-        if not success:
+        if success:
+            status_json.unlink(missing_ok=True)
+        else:
+            out_json.unlink(missing_ok=True)
             status_json.write_text(json.dumps({"success": False, "error": err_msg}), encoding="utf-8")
 
     rec: dict[str, Any] = {
@@ -695,7 +698,11 @@ def show_nsys_and_images(
     print(f"=== NSIGHT SYSTEMS SUMMARY: V{version} (4K, {ctx.gpu_name}) ===")
     print(nsys_txt)
     if rep_file.exists():
-        print(f"[nsys-rep] {rep_file.relative_to(ctx.work_root)} ({rep_file.stat().st_size / (1024 * 1024):.2f} MB)")
+        try:
+            rep_disp = rep_file.relative_to(ctx.work_root)
+        except ValueError:
+            rep_disp = rep_file
+        print(f"[nsys-rep] {rep_disp} ({rep_file.stat().st_size / (1024 * 1024):.2f} MB)")
     for cap, rel in (images or []):
         p = ctx.work_root / rel
         if p.exists():
@@ -731,7 +738,7 @@ def _build_verification_tables(
                 f"MACE({cur_label},GT)": round(rc["mace_gt"], 3),
                 f"MACE({cur_label},{ref_label})": round(mace_cr, 3),
                 "max_H_diff": f"{max_h_diff:.2e}",
-                "max_px_diff": int(im_m["max_px_diff"]),
+                "max_px_diff": int(im_m["max_px_diff"]) if not math.isnan(im_m["max_px_diff"]) else None,
                 "MAE": round(im_m["mae"], 3),
                 "PSNR(dB)": round(im_m["psnr"], 2),
                 "SSIM": round(im_m["ssim"], 5),
@@ -740,6 +747,7 @@ def _build_verification_tables(
                 "Status": "PASS",
             })
         else:
+            status_str = f"Expected Fail ({rc['error'][:36]})" if not rc["success"] else f"{ref_label} Fail ({rr['error'][:30]})"
             rows.append({
                 "Size": rc["size"],
                 "Category": rc["category"],
@@ -747,7 +755,7 @@ def _build_verification_tables(
                 f"Kps({ref_label}|{cur_label})": "—",
                 f"Inliers({ref_label}|{cur_label})": "—",
                 f"MACE({ref_label},GT)": round(rr["mace_gt"], 3) if rr["success"] else None,
-                f"MACE({cur_label},GT)": None,
+                f"MACE({cur_label},GT)": round(rc["mace_gt"], 3) if rc["success"] else None,
                 f"MACE({cur_label},{ref_label})": None,
                 "max_H_diff": "—",
                 "max_px_diff": None,
@@ -756,7 +764,7 @@ def _build_verification_tables(
                 "SSIM": None,
                 "Overlap NCC": None,
                 "Mask IoU": None,
-                "Status": f"Expected Fail ({rc['error'][:36]})",
+                "Status": status_str,
             })
     corr_df = pd.DataFrame(rows)
     ok_df = corr_df[corr_df["Status"] == "PASS"]
@@ -1009,8 +1017,11 @@ def run_and_report_v0(ctx: ReportContext) -> pd.DataFrame:
     axes[0].grid(axis="y", alpha=0.3)
 
     sample_v0 = df_v0_std[(df_v0_std["size"] == "medium") & (df_v0_std["pair_id"] == "site_01_pair_01")].iloc[0]
-    im_v0 = cv2.cvtColor(cv2.imread(str(sample_v0["output_image"])), cv2.COLOR_BGR2RGB)
-    axes[1].imshow(im_v0)
+    im_raw = cv2.imread(str(sample_v0["output_image"]))
+    if im_raw is not None:
+        axes[1].imshow(cv2.cvtColor(im_raw, cv2.COLOR_BGR2RGB))
+    else:
+        axes[1].text(0.5, 0.5, "N/A", ha="center", va="center")
     axes[1].set_title(
         f"V0 Output Sample (Medium site_01: {int(sample_v0['pano_w'])}×{int(sample_v0['pano_h'])}, "
         f"{sample_v0['avg_total_kernel_ms']:.1f} ms)"
@@ -1135,7 +1146,8 @@ def run_and_report_v2(ctx: ReportContext, df_v0: pd.DataFrame, df_v1: pd.DataFra
 
     # 1. Bit-exact parity vs V1
     corr_21, grp_21 = _build_verification_tables(df_v1, df_v2, "V1", "V2")
-    std_21 = corr_21[(corr_21["Category"] == "standard") & (corr_21["Status"] == "PASS")]
+    std_21 = corr_21[(corr_21["Category"] == "standard") & (corr_21["Status"] == "PASS")].dropna(subset=["max_px_diff"])
+    assert len(std_21) > 0, "No passing standard pairs found for V2 vs V1 verification!"
     max_px_21 = int(std_21["max_px_diff"].max())
     print(f"=== V2 BIT-EXACT PARITY vs V1 ({ctx.gpu_name}): max_px_diff={max_px_21} px, min_PSNR={std_21['PSNR(dB)'].min():.2f} dB ===")
     assert max_px_21 == 0, f"Expected bit-exact parity V2 vs V1, got max_px_diff={max_px_21}"
@@ -1394,7 +1406,8 @@ def run_and_report_v4(
     # 1. Bit-exact parity vs V3 & Verification vs V0/GT
     corr_43, grp_43 = _build_verification_tables(df_v3, df_v4, "V3", "V4")
     corr_40, grp_40 = _build_verification_tables(df_v0, df_v4, "V0", "V4")
-    std_43 = corr_43[(corr_43["Category"] == "standard") & (corr_43["Status"] == "PASS")]
+    std_43 = corr_43[(corr_43["Category"] == "standard") & (corr_43["Status"] == "PASS")].dropna(subset=["max_px_diff"])
+    assert len(std_43) > 0, "No passing standard pairs found for V4 vs V3 verification!"
     max_px_43 = int(std_43["max_px_diff"].max())
     min_psnr_43 = float(std_43["PSNR(dB)"].min())
     print(f"=== V4 BIT-EXACT PARITY vs V3 ({ctx.gpu_name}): max_px_diff={max_px_43} px, min_PSNR={min_psnr_43:.2f} dB ===")
@@ -1772,6 +1785,7 @@ def show_standard_gallery(
             ax.axis("off")
     plt.tight_layout()
     plt.show()
+    plt.close(fig)
 
 
 def show_best_4k_gallery(ctx: ReportContext, df_best: pd.DataFrame, best_label: str = "V4") -> None:
@@ -1805,6 +1819,7 @@ def show_best_4k_gallery(ctx: ReportContext, df_best: pd.DataFrame, best_label: 
         axes[r_i, 1].axis("off")
     plt.tight_layout()
     plt.show()
+    plt.close(fig)
 
 
 def show_v3_4k_gallery(ctx: ReportContext, df_v3: pd.DataFrame) -> None:
@@ -1858,6 +1873,7 @@ def show_challenging_gallery(
             ax.axis("off")
     plt.tight_layout()
     plt.show()
+    plt.close(fig)
 
 
 def show_provided_gallery(
@@ -1886,6 +1902,7 @@ def show_provided_gallery(
             axes[idx, c_i].axis("off")
     plt.tight_layout()
     plt.show()
+    plt.close(fig)
 
 
 def export_final_report_bundle(
