@@ -1,11 +1,12 @@
 .venv/
 .vscode/
 .tmp/
+datasets/
 build*/
-stitch
 output/
+result/
+stitch
+*.exe
 
 __pycache__/
 .ipynb_checkpoints/
-*.
-result/
