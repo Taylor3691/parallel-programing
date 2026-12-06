@@ -8,8 +8,8 @@ Dự án môn **CSC14120 – Lập trình Song song** (Khoa Công nghệ Thông 
   - `23122007` — **Nguyễn Tấn Hùng**
   - `23122014` — **Hoàng Minh Trung**
 - **Báo cáo Final (Notebook đầy đủ kết quả & biểu đồ):** [notebooks/Group03_Final_Report.ipynb](notebooks/Group03_Final_Report.ipynb)
-- **Dataset (`datasets/`):** Không lưu trực tiếp trên Git để giữ repo gọn nhẹ; tự động tải và kiểm tra SHA-256 (`132/132`) qua `python tools/colab_setup.py --project-root .` (bản sao tham khảo trên Google Drive: [Google Drive — datasets/](https://drive.google.com/drive/folders/1MuCBHI5fh7QiydnyyQKsaTzYCUOiIcCx?usp=sharing))
-- **Presentation Slides:** [Canva Slides (16 trang, 16:9)](https://www.canva.com/d/VfmdNWc7YvEacZA)
+- **Dataset (`datasets/`):** Không lưu trực tiếp trên Git để giữ repo gọn nhẹ; tự động tải và kiểm tra SHA-256 (`132/132`) qua `python tools/colab_setup.py --project-root .` (bản sao tham khảo trên Google Drive: [Google Drive — datasets/](https://drive.google.com/drive/folders/1xLUouNuvwiF0g9EgYpCOy7bf3hTK8Vd7?usp=drive_link))
+- **Presentation Slides:** [Presentation Slides (Canva)](https://canva.link/624lhfvibtv27g3)
 - **Presentation Video (YouTube Unlisted, 20–30 phút):** `Nộp đợt hoàn thiện`
 
 ---
