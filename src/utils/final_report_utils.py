@@ -138,39 +138,12 @@ def load_dataset_pairs(work_root: Path, include_challenging: bool = True) -> lis
     return pairs
 
 
-def ensure_dataset_present(
-    work_root: Path,
-    dataset_drive_url: str = DATASET_DRIVE_URL,
-) -> Path:
-    """Ensure datasets/ exists locally; download from Google Drive if missing."""
-    ds_dir = work_root / "datasets"
-    if (ds_dir / "metadata.csv").exists() and (ds_dir / "processed").exists():
-        print(f"[Dataset] Found local datasets/ (Google Drive mirror: {dataset_drive_url})")
-        return ds_dir
-
-    print(f"[Dataset] Local datasets/ not found. Downloading from Google Drive: {dataset_drive_url}")
-    try:
-        import gdown  # type: ignore
-    except ImportError:
-        rc_pip, pip_out = sh([sys.executable, "-m", "pip", "install", "-q", "gdown"], cwd=work_root)
-        assert rc_pip == 0, f"Failed to install gdown for dataset download:\n{pip_out}"
-        import gdown  # type: ignore
-
-    ds_dir.mkdir(parents=True, exist_ok=True)
-    gdown.download_folder(url=dataset_drive_url, output=str(ds_dir), quiet=False, use_cookies=False)
-    assert (ds_dir / "metadata.csv").exists() and (ds_dir / "processed").exists(), (
-        f"Dataset download from {dataset_drive_url} did not produce datasets/metadata.csv and datasets/processed/."
-    )
-    return ds_dir
-
-
 def setup_and_build(
     work_root: Path,
     runs: int = 5,
     run_challenging: bool = True,
     run_nsys: bool = True,
     run_full_stage_tests: bool = False,
-    dataset_drive_url: str = DATASET_DRIVE_URL,
 ) -> ReportContext:
     """Capture hardware/OS environment, verify dataset checksums, and build Release targets."""
     if Path("/usr/local/cuda/bin").exists() and "/usr/local/cuda/bin" not in os.environ.get("PATH", ""):
@@ -217,11 +190,13 @@ def setup_and_build(
         ("Python", sys.version.split()[0]),
         ("Benchmark Runs", f"1 warm-up + {runs} timed runs"),
         ("Cache Mode (reuse_existing)", str(reuse_existing)),
-        ("Dataset Mirror", dataset_drive_url),
     ], columns=["Thành phần", "Thông số môi trường"])
     display(hw_df)
 
-    ensure_dataset_present(work_root, dataset_drive_url)
+    ds_dir = work_root / "datasets"
+    assert (ds_dir / "metadata.csv").exists() and (ds_dir / "processed").exists(), (
+        f"Missing datasets/metadata.csv or datasets/processed/ in {ds_dir}."
+    )
 
     if shutil.which("sha256sum") and (work_root / "datasets/checksums.sha256").exists():
         rc_sha, sha_out = sh(["sha256sum", "-c", "checksums.sha256"], cwd=work_root / "datasets")
